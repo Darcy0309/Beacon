@@ -50,7 +50,11 @@ try {
 
   section("Account managers, documents, imports, activity");
   await admin.go("/account-managers", 5000);
-  check("an account manager's name opens their dashboard", /^\/\?view=\d+$/.test((await until(() => href("[data-manager-link]"))) ?? ""));
+  // Their card since Sean's Nov 2026 rework, their dashboard a link on it.
+  await until(() => admin.ev(`!!document.querySelector('[data-manager-row][data-active] [data-manager-name]')`));
+  await admin.click("[data-manager-row][data-active] [data-manager-name]");
+  check("an account manager's name opens their card, with their dashboard on it", /^\/\?view=\d+$/.test((await until(() => href("[data-manager-dialog] [data-manager-link]"))) ?? ""));
+  await admin.key("Escape");
   await admin.go(`/documents?q=${encodeURIComponent(TAG)}`, 5000);
   check("a policy file's name opens the file", (await until(() => href("[data-document-link]"))) === `/api/files/${doc}`);
   await admin.click("[data-document-link]");

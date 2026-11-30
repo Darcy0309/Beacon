@@ -3,9 +3,10 @@
  * period to begin with, or a day, a week, a month or days of one's own;
  * each manager's leads called (at appointment setting, each once),
  * appointments set, and the appointments and leads of theirs marked invalid,
- * on their row and totalled on the tabs; what they hold now (clients, leads
- * held) as it stands. One figure at a time (Nov 2026): the tab picked ranks
- * the team by it.
+ * on their row and totalled on the tabs; the hours they worked; what they
+ * hold now (leads held, projects not worked in 7 days) as it stands. One
+ * figure at a time (Nov 2026): the tab picked ranks the team by it; a number
+ * opens its list, a name the manager's card (figures, trend, links).
  *
  * Removes everything it made.
  *
@@ -22,6 +23,9 @@ const type = (code) => sql(`select id from public.project_types where code=${lit
 const result = (t, name) => Number(sql(`select id from public.call_results where project_type=${lit(t)} and name=${lit(name)}`));
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Insurance`)}) returning id`));
 const APPT = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Appts`)}, ${company}, ${type("APPT")}, 1) returning id`));
+// Sean's: the appointment project (worked today) and one he has never called on (not worked in 7 days).
+const STALE = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Stale`)}, ${company}, ${type("APPT")}, 1) returning id`));
+sql(`insert into public.project_assignments (project_id, ae_user_id) values (${APPT}, ${SEAN}), (${STALE}, ${SEAN})`);
 const lead = (name, extra = "") => Number(sql(`insert into public.leads (company_name, project_id, assigned_user_id${extra ? ", dbdv_user_id" : ""})
   values (${lit(`${TAG} ${name}`)}, ${APPT}, ${SEAN}${extra ? `, ${extra}` : ""}) returning id`));
 
@@ -41,8 +45,8 @@ try {
   check("Day, Pay, Week and Month, the pay period chosen", JSON.stringify(switches) === JSON.stringify([["Day", null], ["Pay", "true"], ["Week", null], ["Month", null]]), JSON.stringify(switches));
   check("…a range of one's own beside them", await admin.ev(`!!document.querySelector('[data-manager-custom]')`));
   const tabs = await admin.ev(`[...document.querySelectorAll('[data-metric-tab]')].map((t) => t.dataset.metricTab)`);
-  check("a tab for each figure: appointments, developed, called, invalid appointments and leads, leads held, clients",
-    JSON.stringify(tabs) === JSON.stringify(["appts", "developed", "called", "invalidAppts", "invalidLeads", "held", "clients"]), JSON.stringify(tabs));
+  check("a tab for each figure: appointments, developed, called, invalid appointments and leads, hours worked, leads held, projects not worked",
+    JSON.stringify(tabs) === JSON.stringify(["appts", "developed", "called", "invalidAppts", "invalidLeads", "hours", "held", "stale"]), JSON.stringify(tabs));
   check("…the team counted beside the days", /\d+ account manager/.test((await admin.ev(`document.querySelector('[data-manager-count]')?.textContent`)) ?? ""));
   const before = { sean: await card(SEAN), mike: await card(MIKE) };
 
@@ -76,6 +80,36 @@ try {
   check("Leads called picked: the team ranked by it", Boolean(await until(async () => (await admin.ev(`document.querySelector('[data-metric-shown]')?.dataset.metricShown`)) === "called" && sorted(await order("called")))));
   check("…the bars' numbers are theirs", JSON.stringify(await admin.ev(`[...document.querySelectorAll('[data-manager-row]')].map((r) => Number(r.querySelector('[data-manager-value]').textContent.replace(/,/g, '')))`)) === JSON.stringify(await order("called")));
 
+  section("Projects not worked in 7 days");
+  check("Sean's project he's never called on counts; the one he called on today doesn't",
+    Number(await admin.ev(`document.querySelector('[data-manager-row="${SEAN}"]')?.dataset.stale`)) >= 1, await admin.ev(`document.querySelector('[data-manager-row="${SEAN}"]')?.dataset.stale`));
+
+  section("A name opens their card");
+  await admin.click('[data-metric-tab="appts"]');
+  await admin.click(`[data-manager-name="${SEAN}"]`);
+  await until(() => admin.ev(`!!document.querySelector('[data-manager-dialog="${SEAN}"]')`));
+  const figures = await admin.ev(`[...document.querySelectorAll('[data-manager-dialog] [data-manager-figure]')].map((f) => f.dataset.managerFigure)`);
+  check("…every figure on it", figures?.length === 8, JSON.stringify(figures));
+  check("…their activity trend", await admin.ev(`!!document.querySelector('[data-manager-dialog] [data-manager-trend] [data-report-chart]')`));
+  check("…and their dashboard a link away", await admin.ev(`document.querySelector('[data-manager-dialog] [data-manager-link]')?.getAttribute('href')`) === `/?view=${SEAN}`);
+  const listOf = async () => until(() => admin.ev(`(() => { const rows = [...document.querySelectorAll('[data-manager-list] [data-manager-list-row]')]; return rows.length ? rows.map((r) => r.innerText.replace(/\\s+/g, ' ')) : null; })()`));
+  await admin.click(`[data-manager-dialog] [data-manager-figure="called"]`);
+  const calledRows = await listOf();
+  check("a figure opens its list: the leads he called, each once", Boolean(calledRows) && calledRows.filter((r) => r.includes(TAG)).length === 2, JSON.stringify(calledRows));
+  await admin.click("[data-manager-back]");
+  await admin.click(`[data-manager-dialog] [data-manager-figure="stale"]`);
+  const staleRows = await listOf();
+  check("…the projects not worked: the one he's never called on, not the one he did", Boolean(staleRows) && staleRows.some((r) => r.includes(`${TAG} Stale`) && r.includes("Never")) && !staleRows.some((r) => r.includes(`${TAG} Appts`)), JSON.stringify(staleRows));
+  await admin.key("Escape");
+  await until(() => admin.ev(`!document.querySelector('[data-manager-dialog]')`));
+
+  section("A number opens its list");
+  await admin.click(`[data-manager-value="${SEAN}"]`);
+  const apptRows = await listOf();
+  check("Sean's appointments: the one he set, its lead", Boolean(apptRows) && apptRows.some((r) => r.includes(`${TAG} Called Twice`)), JSON.stringify(apptRows));
+  check("…its lead a link to the lead", Boolean(await admin.ev(`[...document.querySelectorAll('[data-manager-list] a')].some((a) => /^[/]leads[/][0-9]+$/.test(a.getAttribute('href')))`)));
+  await admin.key("Escape");
+
   section("A day, or days of one's own");
   await admin.click('[data-period-switch="p"] a', "Day");
   await until(async () => (await admin.url()).includes("p=day"));
@@ -92,7 +126,8 @@ try {
   sql(`delete from public.notifications where body like ${lit(`%${TAG}%`)} or title like ${lit(`%${TAG}%`)}`);
   sql(`delete from public.call_records where project_id = ${APPT}`);
   sql(`delete from public.leads where company_name like ${like}`);
-  sql(`delete from public.projects where id = ${APPT}`);
+  sql(`delete from public.project_assignments where project_id in (${APPT}, ${STALE})`);
+  sql(`delete from public.projects where id in (${APPT}, ${STALE})`);
   sql(`delete from public.companies where id = ${company}`);
 }
 

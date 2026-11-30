@@ -91,7 +91,8 @@ export async function getUserStats() {
  * appointments they set (as the production report counts them, as the
  * dashboard does), the leads at appointment setting they called (each once),
  * and the appointments they set and leads they developed that were marked
- * invalid; and the team's, a day at a time up to today, for the tiles' lines.
+ * invalid; and the team's, a day at a time up to today, for the tiles' lines,
+ * and each manager's (`seriesByUser`, Nov 2026: their card's trend).
  */
 export async function getManagerPeriod({ from, to, today }) {
   const supabase = await createClient();
@@ -111,16 +112,21 @@ export async function getManagerPeriod({ from, to, today }) {
   const at = new Map(days.map((d, i) => [d, i]));
   const line = () => days.map(() => 0);
   const series = { developed: line(), appts: line(), called: line(), invalidAppts: line(), invalidLeads: line() };
-  const add = (key, day, n) => {
+  const seriesByUser = {};
+  const add = (key, day, n, uid) => {
     const i = at.get(day);
-    if (i !== undefined) series[key][i] += n;
+    if (i === undefined) return;
+    series[key][i] += n;
+    if (uid == null) return;
+    seriesByUser[uid] ??= { developed: line(), appts: line(), called: line(), invalidAppts: line(), invalidLeads: line() };
+    seriesByUser[uid][key][i] += n;
   };
   for (const r of report.data ?? []) {
     const p = person(r.user_id);
     p.developed += Number(r.leads) || 0;
     p.appts += Number(r.appointments) || 0;
-    add("developed", r.day, Number(r.leads) || 0);
-    add("appts", r.day, Number(r.appointments) || 0);
+    add("developed", r.day, Number(r.leads) || 0, r.user_id);
+    add("appts", r.day, Number(r.appointments) || 0, r.user_id);
   }
   for (const r of stats.data ?? []) {
     if (r.day == null) {
@@ -130,12 +136,12 @@ export async function getManagerPeriod({ from, to, today }) {
       p.invalidAppts = Number(r.appts_invalid) || 0;
       p.invalidLeads = Number(r.leads_invalid) || 0;
     } else {
-      add("called", r.day, Number(r.leads_called) || 0);
-      add("invalidAppts", r.day, Number(r.appts_invalid) || 0);
-      add("invalidLeads", r.day, Number(r.leads_invalid) || 0);
+      add("called", r.day, Number(r.leads_called) || 0, r.user_id);
+      add("invalidAppts", r.day, Number(r.appts_invalid) || 0, r.user_id);
+      add("invalidLeads", r.day, Number(r.leads_invalid) || 0, r.user_id);
     }
   }
-  return { byUser, series };
+  return { byUser, series, seriesByUser, days };
 }
 
 export async function getAccountManagers() {
@@ -177,6 +183,23 @@ export async function getAccountManagers() {
       names: namesLeft[m.id] || 0,
     };
   });
+}
+
+/**
+ * Each manager's active projects they haven't called on in more than `days` days, or ever (Sean, Nov 2026), by
+ * manager id: [{ id, name, client, lastWorked }], the longest left first. Administrators only (the page is theirs).
+ */
+export async function getStaleProjects(days = 7) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("manager_stale_projects", { p_days: days });
+  // Before its migration (20270309) has run: none, so the page still opens.
+  if (error) {
+    console.error("[account-managers] projects not worked:", error.message);
+    return {};
+  }
+  const byUser = {};
+  for (const r of data ?? []) (byUser[r.user_id] ??= []).push({ id: r.project_id, name: r.project, client: r.client, lastWorked: r.last_worked });
+  return byUser;
 }
 
 /** The top five reps by appointments, shaped for the dashboard and report bars. */

@@ -38,13 +38,16 @@ const useChartPick = () => useSyncExternalStore(watch, () => document.documentEl
  *   caption   under a tile's chart, what its bars are ("Leads in each project")
  *   height    classes sizing the plot and its labels ("h-60", "min-h-56 flex-1")
  *   prefix    before the axis figures ("$")
+ *   looseLabels  the points' labels centred on their point and free to spill past its column, as a tile's are
+ *             (many narrow points, a label every few: a manager's trend on Account Managers, Nov 2026)
  * Anything else (data-months-chart…) goes on the plot, the element the tooltips belong to.
  */
 export default function ReportChart({
   id, points, series, stacked = false, defaultType = "bar", tips, legendExtra, variant = "full",
-  height = "h-60", prefix = "", caption, className, ...rest
+  height = "h-60", prefix = "", caption, looseLabels = false, className, ...rest
 }) {
   const tile = variant === "tile";
+  const loose = tile || looseLabels;
   const pick = useChartPick();
   const type = PICKS.has(pick) ? pick : PICKS.has(defaultType) ? defaultType : "bar";
   const total = (p) => series.reduce((n, s) => n + (Number(p.values[s.key]) || 0), 0);
@@ -110,10 +113,10 @@ export default function ReportChart({
               </div>
               {labels ? (
                 <span data-axis-label={tile ? (i % every === 0 ? p.label : "") : undefined}
-                  className={cn("h-4 leading-4", tile ? "w-0 overflow-visible whitespace-nowrap text-center text-[0.58rem] font-semibold tracking-[0.04em] [&>span]:-translate-x-1/2 [&>span]:inline-block"
+                  className={cn("h-4 leading-4", loose ? "w-0 overflow-visible whitespace-nowrap text-center text-[0.58rem] font-semibold tracking-[0.04em] [&>span]:-translate-x-1/2 [&>span]:inline-block"
                     : "max-w-full truncate text-[0.62rem] font-semibold uppercase tracking-[0.08em] sm:text-[0.66rem]",
                   p.current ? "text-primary" : "text-muted-foreground")}>
-                  {tile ? (i % every === 0 ? <span>{p.label}</span> : null) : p.label}
+                  {tile ? (i % every === 0 ? <span>{p.label}</span> : null) : looseLabels ? <span>{p.label}</span> : p.label}
                 </span>
               ) : null}
             </div>
