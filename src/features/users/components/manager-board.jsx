@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowLeft, Clock, LayoutDashboard, PhoneForwarded } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Clock, LayoutDashboard, MoreHorizontal, PhoneForwarded, Search, Users, UserRound } from "lucide-react";
 import Link from "@/components/shared/intent-link";
 import ReportChart from "@/components/shared/report-chart";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import ManagerPeriodBar from "@/features/users/components/manager-period-bar";
 import { managerList } from "@/features/users/manager-actions";
 import { callLogHref } from "@/lib/call-log";
 import { MONTHS } from "@/lib/dates";
@@ -18,89 +21,149 @@ const mdy = (iso) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10
 /** "Nov 3", a day on the trend's tooltip. */
 const dayLabel = (iso) => `${MONTHS[Number(iso.slice(5, 7)) - 1].slice(0, 3)} ${Number(iso.slice(8, 10))}`;
 
+const ACCENTS = ["var(--neon-emerald)", "var(--neon-amber)", "var(--neon-cyan)", "var(--neon-violet)", "var(--neon-rose)"];
 const TREND = [
   { key: "developed", label: "Leads developed", color: "var(--neon-cyan)" },
   { key: "called", label: "Leads called", color: "var(--neon-violet)" },
   { key: "appts", label: "Appointments", color: "var(--neon-amber)" },
   { key: "invalid", label: "Marked invalid", color: "var(--neon-rose)" },
 ];
+// The table's columns: figures of `metrics` by key.
+const COLUMNS = [["hours", "Hours"], ["developed", "Leads"], ["called", "Calls"], ["appts", "Appointments"], ["stale", "Not worked 7+ days"]];
+
+/** The card open, in the address (`m`), so it stays open as the days change and comes back on a reload. */
+function keepOpen(id) {
+  try {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("m", String(id));
+    else url.searchParams.delete("m");
+    window.history.replaceState(window.history.state, "", url);
+  } catch {
+    // The card opens all the same.
+  }
+}
 
 /**
- * The account managers ranked by one figure at a time (Sean, Nov 2026: "too many numbers, make it easy to see, don't
- * miss any feature"). The tabs are the team's totals, one for each figure; the one picked ranks everyone as a bar
- * with its number, best first (projects not worked: the most first), a zero faded. A number opens the list it
- * counts; a name, that manager's card: their figures (each opening its list), their activity a day at a time, and
- * their dashboard, Pay & Hours and Call Log (Sean: "the manager's detailed card pops up when clicking on their name").
+ * Employee Performance (Sean, Nov 2026, the layout he liked): each account manager in a row: region, hours worked,
+ * leads developed, leads called, appointments set, projects not worked in 7 days, and a performance bar (their leads
+ * and appointments against the top performer's); narrowed by region, found by name. A number opens the list it
+ * counts; a name, that manager's card: the days (changed there too), every figure (each opening its list), their
+ * activity a day at a time, and their dashboard, Pay & Hours and Call Log.
  *
- *   metrics  [{ key, label, total, color, now?, hint, hours? }]
- *   rows     [{ id, name, initials, region, active, [metric key]: n, staleProjects: [], series: { [trend key]: [n] } }]
- *   days     the days shown, for the trend; range { from, to }
+ *   metrics  [{ key, label, color, hint, now?, hours? }]
+ *   rows     [{ id, name, initials, region, active, perf, [metric key]: n, staleProjects, series }]
+ *   params, view, today   the address and the days, for the card's date controls; openId: the card open (`m`)
  */
-export default function ManagerBoard({ metrics, rows, periodLabel, range, days }) {
-  const [key, setKey] = useState(metrics[0].key);
-  const [open, setOpen] = useState(null); // { id, view: "card" | metric key }
-  const metric = metrics.find((m) => m.key === key) ?? metrics[0];
-  const ranked = [...rows].sort((a, b) => b[key] - a[key] || a.name.localeCompare(b.name));
-  const top = Math.max(1, ...rows.map((r) => r[key]));
+export default function ManagerBoard({ metrics, rows, periodLabel, days, params, view, today, openId }) {
+  const [region, setRegion] = useState("");
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(() => (rows.some((r) => r.id === openId) ? { id: openId, view: "card" } : null));
+  const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter((r) => r && r !== "—"))].sort(), [rows]);
+  const shown = rows.filter((r) => (!region || r.region === region) && (!q.trim() || r.name.toLowerCase().includes(q.trim().toLowerCase())));
+  const byKey = Object.fromEntries(metrics.map((m) => [m.key, m]));
   const person = open ? rows.find((r) => r.id === open.id) : null;
+  const openCard = (id, v = "card") => {
+    setOpen({ id, view: v });
+    keepOpen(id);
+  };
+  const close = () => {
+    setOpen(null);
+    keepOpen(null);
+  };
+  const chip = (on) => cn("rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+    on ? "border-primary bg-primary text-primary-foreground" : "border-[var(--panel-border)] text-muted-foreground hover:border-primary/40 hover:text-primary");
 
   return (
-    <Card data-manager-board>
-      {/* The tabs: a figure each, with the team's total. */}
-      <div role="tablist" aria-label="Rank the team by" className="grid grid-cols-2 border-b border-[var(--panel-border)] sm:grid-cols-4 xl:grid-cols-8">
-        {metrics.map((m) => {
-          const on = m.key === key;
-          return (
-            <button key={m.key} type="button" role="tab" aria-selected={on} onClick={() => setKey(m.key)} data-metric-tab={m.key} data-total={m.total}
-              className={cn("relative px-4 py-3 text-left transition-colors hover:bg-muted/50", on && "bg-muted/40")}>
-              <span className={cn("block text-2xl font-bold leading-tight tabular-nums", !m.total && "text-muted-foreground/50")} style={{ color: m.total ? m.color : undefined }}>
-                {show(m, m.total)}
-              </span>
-              <span className={cn("block text-xs font-medium", on ? "text-foreground" : "text-muted-foreground")}>{m.label}</span>
-              <span className="block text-[0.65rem] text-muted-foreground/80">{m.now ? "now" : periodLabel}</span>
-              {on ? <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full" style={{ background: m.color }} /> : null}
-            </button>
-          );
-        })}
+    <Card id="employee-performance" className="scroll-mt-4" data-manager-board>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+        <h2 className="flex items-center gap-2 text-base font-semibold"><Users className="size-4 text-primary" /> Employee Performance</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={chip(!region)} onClick={() => setRegion("")} data-region-chip="">All Regions</button>
+          {regions.map((r) => <button key={r} type="button" className={chip(region === r)} onClick={() => setRegion(r)} data-region-chip={r}>{r}</button>)}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search account managers" className="h-8 w-44 pl-8" data-manager-search />
+          </div>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[58rem] text-sm">
+          <thead>
+            <tr className="bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
+              <th className="px-5 py-2.5 text-foreground">Employee</th>
+              <th className="px-3 py-2.5">Region</th>
+              {COLUMNS.map(([k, label]) => <th key={k} className="px-3 py-2.5" title={byKey[k].hint}>{label}</th>)}
+              <th className="px-3 py-2.5 text-foreground" title="Their leads developed and appointments set, against the top performer's">Performance</th>
+              <th className="w-10" />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => {
+              const accent = ACCENTS[rows.indexOf(r) % ACCENTS.length];
+              return (
+                <tr key={r.id} className="border-t border-[var(--panel-border)] transition-colors hover:bg-muted/30" data-manager-row={r.id}
+                  data-held={r.held} data-developed={r.developed} data-called={r.called} data-appts={r.appts} data-invalid-leads={r.invalidLeads}
+                  data-invalid-appts={r.invalidAppts} data-hours={r.hours} data-stale={r.stale} data-active={r.active || undefined}>
+                  <td className="px-5 py-2">
+                    <button type="button" onClick={() => openCard(r.id)} className="group flex items-center gap-3 text-left" data-manager-name={r.id}>
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border text-[0.7rem] font-bold"
+                        style={{ borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`, background: `color-mix(in srgb, ${accent} 14%, transparent)`, color: accent }}>
+                        {r.initials}
+                      </span>
+                      <span className="font-medium group-hover:text-primary group-hover:underline">{r.name}</span>
+                    </button>
+                  </td>
+                  <td className="px-3 py-2 text-muted-foreground" data-cell="region">{r.region}</td>
+                  {COLUMNS.map(([k]) => {
+                    const n = r[k];
+                    return (
+                      <td key={k} className="px-3 py-2" data-cell={k}>
+                        <button type="button" disabled={!n} onClick={() => openCard(r.id, k)} title={n ? `See the list: ${byKey[k].label.toLowerCase()}` : undefined}
+                          className={cn("-mx-1.5 rounded-md px-1.5 py-0.5 tabular-nums transition-colors enabled:hover:bg-muted enabled:hover:text-primary enabled:hover:underline",
+                            !n && "text-muted-foreground/50", k === "stale" && n && "font-semibold text-[hsl(20_90%_52%)]")} data-manager-value={k}>
+                          {show(byKey[k], n)}
+                        </button>
+                      </td>
+                    );
+                  })}
+                  <td className="px-3 py-2">
+                    <span className="flex items-center gap-3" data-manager-perf={r.perf}>
+                      <span className="h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-muted">
+                        <span className="block h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${r.perf}%` }} />
+                      </span>
+                      <span className="w-10 text-right text-xs font-semibold tabular-nums">{r.perf}%</span>
+                    </span>
+                  </td>
+                  <td className="pr-3 text-right">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button type="button" aria-label={`More for ${r.name}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" data-manager-menu={r.id}>
+                          <MoreHorizontal className="size-4" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => openCard(r.id)}><UserRound /> Their card</DropdownMenuItem>
+                        {r.active ? <DropdownMenuItem asChild><Link href={`/?view=${r.id}`}><LayoutDashboard /> Their dashboard</Link></DropdownMenuItem> : null}
+                        <DropdownMenuItem asChild><Link href={`/reports/pay?user=${r.id}&only=1`}><Clock /> Pay &amp; Hours</Link></DropdownMenuItem>
+                        <DropdownMenuItem asChild><Link href={callLogHref({ user: r.id, from: view.range.from, to: view.range.to })}><PhoneForwarded /> Call Log</Link></DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {shown.length === 0 ? <p className="px-5 py-8 text-center text-sm text-muted-foreground">{rows.length ? "No account managers match." : "No account managers yet."}</p> : null}
       </div>
 
-      <div className="px-5 pb-4 pt-3" role="tabpanel" data-metric-shown={key}>
-        <p className="mb-3 text-xs text-muted-foreground">{metric.hint} Click a name for their card, a number for its list.</p>
-        <ol className="space-y-1">
-          {ranked.map((r) => {
-            const n = r[key];
-            return (
-              <li key={r.id} className={cn("grid grid-cols-[minmax(9rem,14rem)_1fr_4.5rem] items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/40", !n && "opacity-60")}
-                data-manager-row={r.id} data-clients={r.clients} data-held={r.held} data-developed={r.developed} data-called={r.called} data-appts={r.appts}
-                data-invalid-leads={r.invalidLeads} data-invalid-appts={r.invalidAppts} data-hours={r.hours} data-stale={r.stale} data-active={r.active || undefined}>
-                <button type="button" onClick={() => setOpen({ id: r.id, view: "card" })} className="group flex min-w-0 items-center gap-2.5 text-left" data-manager-name={r.id}>
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[0.7rem] font-bold text-muted-foreground">{r.initials}</span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium group-hover:text-primary group-hover:underline">{r.name}</span>
-                    <span className="block text-[0.7rem] text-muted-foreground">{r.region === "—" ? "No region" : `${r.region} region`}</span>
-                  </span>
-                </button>
-                <span className="h-2.5 overflow-hidden rounded-full bg-muted">
-                  <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${(n / top) * 100}%`, background: metric.color }} />
-                </span>
-                <button type="button" onClick={() => setOpen({ id: r.id, view: key })} disabled={!n} title={n ? `See the list: ${metric.label.toLowerCase()}` : undefined}
-                  className={cn("rounded-md px-1.5 py-0.5 text-right text-base font-bold tabular-nums transition-colors enabled:hover:bg-muted enabled:hover:text-primary enabled:hover:underline",
-                    !n && "font-medium text-muted-foreground")} data-manager-value={r.id}>
-                  {show(metric, n)}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-        {rows.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No account managers yet.</p> : null}
-      </div>
-
-      <Dialog open={Boolean(person)} onOpenChange={(o) => !o && setOpen(null)}>
+      <Dialog open={Boolean(person)} onOpenChange={(o) => !o && close()}>
         {person ? (
           <DialogContent className="max-w-3xl" data-manager-dialog={person.id}>
             {open.view === "card"
-              ? <ManagerCard person={person} metrics={metrics} periodLabel={periodLabel} range={range} days={days} onList={(view) => setOpen({ id: person.id, view })} />
-              : <ManagerList person={person} metric={metrics.find((m) => m.key === open.view)} periodLabel={periodLabel} range={range} onBack={() => setOpen({ id: person.id, view: "card" })} />}
+              ? <ManagerCard person={person} metrics={metrics} periodLabel={periodLabel} days={days} params={params} view={view} today={today}
+                  onList={(v) => setOpen({ id: person.id, view: v })} />
+              : <ManagerList person={person} metric={byKey[open.view]} periodLabel={periodLabel} range={view.range} onBack={() => setOpen({ id: person.id, view: "card" })} />}
           </DialogContent>
         ) : null}
       </Dialog>
@@ -108,8 +171,8 @@ export default function ManagerBoard({ metrics, rows, periodLabel, range, days }
   );
 }
 
-/** A manager's card: who they are, their figures (each opening its list), their days, and where to go next. */
-function ManagerCard({ person, metrics, periodLabel, range, days, onList }) {
+/** A manager's card: who they are, the days (changed here too), their figures (each opening its list), their days, and where to go next. */
+function ManagerCard({ person, metrics, periodLabel, days, params, view, today, onList }) {
   const every = Math.max(1, Math.ceil(days.length / 12));
   const points = days.map((d, i) => ({
     key: d, title: dayLabel(d), label: i % every === 0 ? String(Number(d.slice(8, 10))) : "",
@@ -128,6 +191,9 @@ function ManagerCard({ person, metrics, periodLabel, range, days, onList }) {
         </DialogTitle>
         <DialogDescription className="sr-only">{person.name}&apos;s figures and activity</DialogDescription>
       </DialogHeader>
+
+      {/* The days: changing them here keeps this card open (the address carries it). */}
+      <ManagerPeriodBar params={{ ...params, m: String(person.id) }} view={view} today={today} className="justify-start" />
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-manager-figures>
         {metrics.map((m) => {
@@ -151,7 +217,7 @@ function ManagerCard({ person, metrics, periodLabel, range, days, onList }) {
       <div className="mt-3 flex flex-wrap gap-2">
         {person.active ? <Link href={`/?view=${person.id}`} className={go} data-manager-link><LayoutDashboard className="size-3.5" /> Their dashboard</Link> : null}
         <Link href={`/reports/pay?user=${person.id}&only=1`} className={go}><Clock className="size-3.5" /> Pay &amp; Hours</Link>
-        <Link href={callLogHref({ user: person.id, from: range.from, to: range.to })} className={go}><PhoneForwarded className="size-3.5" /> Call Log</Link>
+        <Link href={callLogHref({ user: person.id, from: view.range.from, to: view.range.to })} className={go}><PhoneForwarded className="size-3.5" /> Call Log</Link>
       </div>
     </>
   );

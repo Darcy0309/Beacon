@@ -5,8 +5,10 @@
  * appointments set, and the appointments and leads of theirs marked invalid,
  * on their row and totalled on the tabs; the hours they worked; what they
  * hold now (leads held, projects not worked in 7 days) as it stands. One
- * figure at a time (Nov 2026): the tab picked ranks the team by it; a number
- * opens its list, a name the manager's card (figures, trend, links).
+ * Laid out as Sean liked it (Nov 2026): four figures, the team's trend and
+ * top performers, the managers in a table (region chips, search, performance
+ * bars); a number opens its list, a name the manager's card (the days,
+ * changed there too, every figure, their trend, links).
  *
  * Removes everything it made.
  *
@@ -32,11 +34,11 @@ const lead = (name, extra = "") => Number(sql(`insert into public.leads (company
 const browser = await launchBrowser();
 try {
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1500, height: 1200 });
-  // A manager's figures, as their row carries them; the team's total on a tab.
+  // A manager's figures, as their row carries them; the team's on the figures up top.
   const ATTR = { called: "called", appts: "appts", "invalid-appts": "invalidAppts", "invalid-leads": "invalidLeads" };
   const figure = (user, name) => admin.ev(`Number(document.querySelector('[data-manager-row="${user}"]')?.dataset[${JSON.stringify(ATTR[name])}] ?? NaN)`);
   const card = async (user) => Object.fromEntries(await Promise.all(Object.keys(ATTR).map(async (n) => [n, await figure(user, n)])));
-  const tab = (key) => admin.ev(`(() => { const t = document.querySelector('[data-metric-tab="${key}"]'); return t ? Number(t.dataset.total) : null; })()`);
+  const stat = (name) => admin.ev(`document.querySelector('[data-team-stat="${name}"]')?.innerText.replace(/\\s+/g, ' ') ?? null`);
 
   section("The pay period, to begin with");
   await admin.go("/account-managers", 5000);
@@ -44,10 +46,14 @@ try {
   const switches = await admin.ev(`[...document.querySelectorAll('[data-period-switch="p"] a')].map((a) => [a.textContent.trim(), a.getAttribute('aria-current')])`);
   check("Day, Pay, Week and Month, the pay period chosen", JSON.stringify(switches) === JSON.stringify([["Day", null], ["Pay", "true"], ["Week", null], ["Month", null]]), JSON.stringify(switches));
   check("…a range of one's own beside them", await admin.ev(`!!document.querySelector('[data-manager-custom]')`));
-  const tabs = await admin.ev(`[...document.querySelectorAll('[data-metric-tab]')].map((t) => t.dataset.metricTab)`);
-  check("a tab for each figure: appointments, developed, called, invalid appointments and leads, hours worked, leads held, projects not worked",
-    JSON.stringify(tabs) === JSON.stringify(["appts", "developed", "called", "invalidAppts", "invalidLeads", "hours", "held", "stale"]), JSON.stringify(tabs));
-  check("…the team counted beside the days", /\d+ account manager/.test((await admin.ev(`document.querySelector('[data-manager-count]')?.textContent`)) ?? ""));
+  const stats = await Promise.all(["team", "hours", "leads", "appts"].map(stat));
+  check("four figures: team members, hours worked, leads held, appointments",
+    /Team Members/.test(stats[0]) && /Hours Worked/.test(stats[1]) && /Leads Held/.test(stats[2]) && /Appointments/.test(stats[3]), JSON.stringify(stats));
+  check("the team's activity trend, as lines", await admin.ev(`document.querySelector('[data-team-trend] [data-report-chart]')?.dataset.chartShown`) === "line");
+  check("top performers beside it", await admin.ev(`!!document.querySelector('[data-top-performers]')`));
+  const heads = await admin.ev(`[...document.querySelectorAll('[data-manager-board] th')].map((t) => t.textContent.trim()).filter(Boolean)`);
+  check("the table: employee, region, hours, leads, calls, appointments, not worked 7+ days, performance",
+    JSON.stringify(heads) === JSON.stringify(["Employee", "Region", "Hours", "Leads", "Calls", "Appointments", "Not worked 7+ days", "Performance"]), JSON.stringify(heads));
   const before = { sean: await card(SEAN), mike: await card(MIKE) };
 
   // Today: Sean calls one lead at appointment setting twice, sets an appointment that is marked invalid,
@@ -69,23 +75,35 @@ try {
   check("…and marked invalid, his", after.sean["invalid-appts"] === before.sean["invalid-appts"] + 1, JSON.stringify(after.sean));
   check("the invalid lead is Mike's, who developed it", after.mike["invalid-leads"] === before.mike["invalid-leads"] + 1 && after.sean["invalid-leads"] === before.sean["invalid-leads"],
     JSON.stringify({ mike: after.mike, sean: after.sean }));
-  check("the tabs total them", (await tab("invalidLeads")) >= 1 && (await tab("invalidAppts")) >= 1 && (await tab("called")) >= 2,
-    JSON.stringify(await Promise.all(["invalidLeads", "invalidAppts", "called"].map(tab))));
+  check("the appointments figure counts them, the invalid one said", /[1-9][0-9,]* Appointments.*[1-9][0-9,]* invalid/.test((await stat("appts")) ?? ""), await stat("appts"));
 
-  section("One figure at a time, best first");
-  const order = (key) => admin.ev(`[...document.querySelectorAll('[data-manager-row]')].map((r) => Number(r.dataset[${JSON.stringify(key)}]))`);
-  const sorted = (a) => a.every((n, i) => i === 0 || a[i - 1] >= n);
-  check("appointments to begin with, ranked", await admin.ev(`document.querySelector('[data-metric-shown]')?.dataset.metricShown`) === "appts" && sorted(await order("appts")));
-  await admin.click('[data-metric-tab="called"]');
-  check("Leads called picked: the team ranked by it", Boolean(await until(async () => (await admin.ev(`document.querySelector('[data-metric-shown]')?.dataset.metricShown`)) === "called" && sorted(await order("called")))));
-  check("…the bars' numbers are theirs", JSON.stringify(await admin.ev(`[...document.querySelectorAll('[data-manager-row]')].map((r) => Number(r.querySelector('[data-manager-value]').textContent.replace(/,/g, '')))`)) === JSON.stringify(await order("called")));
+  section("Region chips, search, performance");
+  const rowsShown = () => admin.ev(`document.querySelectorAll('[data-manager-row]').length`);
+  const all = await rowsShown();
+  const region = await admin.ev(`document.querySelector('[data-region-chip]:not([data-region-chip=""])')?.dataset.regionChip ?? null`);
+  if (region) {
+    await admin.click(`[data-region-chip="${region}"]`);
+    const only = await until(() => admin.ev(`(() => { const rs = [...document.querySelectorAll('[data-manager-row]')]; return rs.length && rs.every((r) => r.querySelector('[data-cell="region"]').textContent === ${JSON.stringify(region)}) ? rs.length : null; })()`));
+    check(`a region chip (${region}) shows its managers alone`, Boolean(only) && only <= all, String(only));
+    await admin.click('[data-region-chip=""]');
+    check("…All Regions, everyone again", Boolean(await until(async () => (await rowsShown()) === all)));
+  }
+  const seanName = await admin.ev(`document.querySelector('[data-manager-name="${SEAN}"]')?.innerText.trim()`);
+  await admin.fill("[data-manager-search]", seanName.split(/\s+/).pop());
+  check("searching a name finds them", Boolean(await until(() => admin.ev(`!!document.querySelector('[data-manager-row="${SEAN}"]')`))));
+  await admin.fill("[data-manager-search]", "");
+  check("each row's performance bar, 0 to 100%, the top performer's at 100%", await admin.ev(`(() => { const p = [...document.querySelectorAll('[data-manager-perf]')].map((e) => Number(e.dataset.managerPerf));
+    return p.length && p.every((n) => n >= 0 && n <= 100) && (p.includes(100) || p.every((n) => n === 0)); })()`));
+  await admin.pointer(`[data-manager-menu="${SEAN}"]`);
+  const links = await until(() => admin.ev(`(() => { const a = [...document.querySelectorAll('[role="menu"] a')].map((x) => x.getAttribute('href')); return a.length ? a : null; })()`));
+  check("the row's menu: their dashboard, Pay & Hours and Call Log", Boolean(links) && links.includes(`/?view=${SEAN}`) && links.some((h) => h.startsWith(`/reports/pay?user=${SEAN}`)) && links.some((h) => h.startsWith(`/reports/calls?user=${SEAN}`)), JSON.stringify(links));
+  await admin.key("Escape");
 
   section("Projects not worked in 7 days");
   check("Sean's project he's never called on counts; the one he called on today doesn't",
     Number(await admin.ev(`document.querySelector('[data-manager-row="${SEAN}"]')?.dataset.stale`)) >= 1, await admin.ev(`document.querySelector('[data-manager-row="${SEAN}"]')?.dataset.stale`));
 
   section("A name opens their card");
-  await admin.click('[data-metric-tab="appts"]');
   await admin.click(`[data-manager-name="${SEAN}"]`);
   await until(() => admin.ev(`!!document.querySelector('[data-manager-dialog="${SEAN}"]')`));
   const figures = await admin.ev(`[...document.querySelectorAll('[data-manager-dialog] [data-manager-figure]')].map((f) => f.dataset.managerFigure)`);
@@ -100,11 +118,19 @@ try {
   await admin.click(`[data-manager-dialog] [data-manager-figure="stale"]`);
   const staleRows = await listOf();
   check("…the projects not worked: the one he's never called on, not the one he did", Boolean(staleRows) && staleRows.some((r) => r.includes(`${TAG} Stale`) && r.includes("Never")) && !staleRows.some((r) => r.includes(`${TAG} Appts`)), JSON.stringify(staleRows));
+  await admin.click("[data-manager-back]");
+
+  section("The days changed on the card, the card stays open");
+  await admin.click(`[data-manager-dialog] [data-period-switch="p"] a`, "Day");
+  check("…the day chosen, the card still open", Boolean(await until(async () => (await admin.url()).includes("p=day") && (await admin.url()).includes(`m=${SEAN}`)
+    && admin.ev(`!!document.querySelector('[data-manager-dialog="${SEAN}"]') && document.querySelector('[data-manager-dialog] [data-period-switch="p"] a[aria-current]')?.textContent.trim() === 'Day'`))), await admin.url());
+  check("…its figures today's", Number(await admin.ev(`document.querySelector('[data-manager-dialog] [data-manager-figure="called"] span')?.textContent`)) === 2);
   await admin.key("Escape");
   await until(() => admin.ev(`!document.querySelector('[data-manager-dialog]')`));
+  check("closed: the address forgets it", !(await admin.url()).includes("m="), await admin.url());
 
   section("A number opens its list");
-  await admin.click(`[data-manager-value="${SEAN}"]`);
+  await admin.click(`[data-manager-row="${SEAN}"] [data-manager-value="appts"]`);
   const apptRows = await listOf();
   check("Sean's appointments: the one he set, its lead", Boolean(apptRows) && apptRows.some((r) => r.includes(`${TAG} Called Twice`)), JSON.stringify(apptRows));
   check("…its lead a link to the lead", Boolean(await admin.ev(`[...document.querySelectorAll('[data-manager-list] a')].some((a) => /^[/]leads[/][0-9]+$/.test(a.getAttribute('href')))`)));
