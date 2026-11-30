@@ -64,9 +64,9 @@ try {
 
   section("Account Managers");
   await admin.go("/account-managers", 5000);
-  const called = await until(() => tile("Leads Called"));
-  check("leads held now, and the leads called over the days counted apart", /leads held now/i.test(called ?? "")
-    && await admin.ev(`!!document.querySelector('[data-manager-figure="leads"]') && !!document.querySelector('[data-manager-figure="called"]') && !document.querySelector('[data-manager-names]')`), called);
+  const called = await until(() => admin.ev(`document.querySelector('[data-metric-tab="called"]')?.innerText ?? null`));
+  check("leads held now, and the leads called over the days counted apart", /Leads called/i.test(called ?? "")
+    && await admin.ev(`/now/.test(document.querySelector('[data-metric-tab="held"]')?.innerText ?? "") && !!document.querySelector('[data-manager-row][data-held][data-called]') && !document.querySelector('[data-manager-names]')`), called);
 
   section("Dashboard");
   await admin.go("/", 6000);

@@ -3,8 +3,9 @@
  * period to begin with, or a day, a week, a month or days of one's own;
  * each manager's leads called (at appointment setting, each once),
  * appointments set, and the appointments and leads of theirs marked invalid,
- * on their card and totalled on the tiles; what they hold now (clients,
- * leads held) as it stands.
+ * on their row and totalled on the tabs; what they hold now (clients, leads
+ * held) as it stands. One figure at a time (Nov 2026): the tab picked ranks
+ * the team by it.
  *
  * Removes everything it made.
  *
@@ -27,18 +28,22 @@ const lead = (name, extra = "") => Number(sql(`insert into public.leads (company
 const browser = await launchBrowser();
 try {
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1500, height: 1200 });
-  const figure = (user, name) => admin.ev(`Number((document.querySelector('[data-manager-card="${user}"] [data-manager-figure="${name}"] .text-lg')?.textContent ?? 'NaN').replace(/,/g, ''))`);
-  const card = async (user) => Object.fromEntries(await Promise.all(["called", "appts", "invalid-appts", "invalid-leads"].map(async (n) => [n, await figure(user, n)])));
-  const tile = (label) => admin.ev(`(() => { const t = [...document.querySelectorAll('.stat-label')].find((e) => e.textContent.trim() === ${JSON.stringify(label)})?.closest('[data-panel], [data-stat-tile], .group'); return t ? t.innerText.replace(/\\s+/g, ' ') : null; })()`);
+  // A manager's figures, as their row carries them; the team's total on a tab.
+  const ATTR = { called: "called", appts: "appts", "invalid-appts": "invalidAppts", "invalid-leads": "invalidLeads" };
+  const figure = (user, name) => admin.ev(`Number(document.querySelector('[data-manager-row="${user}"]')?.dataset[${JSON.stringify(ATTR[name])}] ?? NaN)`);
+  const card = async (user) => Object.fromEntries(await Promise.all(Object.keys(ATTR).map(async (n) => [n, await figure(user, n)])));
+  const tab = (key) => admin.ev(`(() => { const t = document.querySelector('[data-metric-tab="${key}"]'); return t ? Number(t.dataset.total) : null; })()`);
 
   section("The pay period, to begin with");
   await admin.go("/account-managers", 5000);
-  await until(() => admin.ev(`!!document.querySelector('[data-manager-card="${SEAN}"]')`));
+  await until(() => admin.ev(`!!document.querySelector('[data-manager-row="${SEAN}"]')`));
   const switches = await admin.ev(`[...document.querySelectorAll('[data-period-switch="p"] a')].map((a) => [a.textContent.trim(), a.getAttribute('aria-current')])`);
   check("Day, Pay, Week and Month, the pay period chosen", JSON.stringify(switches) === JSON.stringify([["Day", null], ["Pay", "true"], ["Week", null], ["Month", null]]), JSON.stringify(switches));
   check("…a range of one's own beside them", await admin.ev(`!!document.querySelector('[data-manager-custom]')`));
-  check("six tiles: managers, clients, appointments set, leads called, invalid appointments and invalid leads",
-    (await Promise.all(["Account Managers", "Clients Covered", "Appointments Set", "Leads Called", "Invalid Appointments", "Invalid Leads"].map(tile))).every(Boolean));
+  const tabs = await admin.ev(`[...document.querySelectorAll('[data-metric-tab]')].map((t) => t.dataset.metricTab)`);
+  check("a tab for each figure: appointments, developed, called, invalid appointments and leads, leads held, clients",
+    JSON.stringify(tabs) === JSON.stringify(["appts", "developed", "called", "invalidAppts", "invalidLeads", "held", "clients"]), JSON.stringify(tabs));
+  check("…the team counted beside the days", /\d+ account manager/.test((await admin.ev(`document.querySelector('[data-manager-count]')?.textContent`)) ?? ""));
   const before = { sean: await card(SEAN), mike: await card(MIKE) };
 
   // Today: Sean calls one lead at appointment setting twice, sets an appointment that is marked invalid,
@@ -60,8 +65,16 @@ try {
   check("…and marked invalid, his", after.sean["invalid-appts"] === before.sean["invalid-appts"] + 1, JSON.stringify(after.sean));
   check("the invalid lead is Mike's, who developed it", after.mike["invalid-leads"] === before.mike["invalid-leads"] + 1 && after.sean["invalid-leads"] === before.sean["invalid-leads"],
     JSON.stringify({ mike: after.mike, sean: after.sean }));
-  check("the tiles total them, with a line a day", /Invalid Leads [1-9]/i.test((await tile("Invalid Leads")) ?? "") && /Invalid Appointments [1-9]/i.test((await tile("Invalid Appointments")) ?? ""),
-    `${await tile("Invalid Leads")} | ${await tile("Invalid Appointments")}`);
+  check("the tabs total them", (await tab("invalidLeads")) >= 1 && (await tab("invalidAppts")) >= 1 && (await tab("called")) >= 2,
+    JSON.stringify(await Promise.all(["invalidLeads", "invalidAppts", "called"].map(tab))));
+
+  section("One figure at a time, best first");
+  const order = (key) => admin.ev(`[...document.querySelectorAll('[data-manager-row]')].map((r) => Number(r.dataset[${JSON.stringify(key)}]))`);
+  const sorted = (a) => a.every((n, i) => i === 0 || a[i - 1] >= n);
+  check("appointments to begin with, ranked", await admin.ev(`document.querySelector('[data-metric-shown]')?.dataset.metricShown`) === "appts" && sorted(await order("appts")));
+  await admin.click('[data-metric-tab="called"]');
+  check("Leads called picked: the team ranked by it", Boolean(await until(async () => (await admin.ev(`document.querySelector('[data-metric-shown]')?.dataset.metricShown`)) === "called" && sorted(await order("called")))));
+  check("…the bars' numbers are theirs", JSON.stringify(await admin.ev(`[...document.querySelectorAll('[data-manager-row]')].map((r) => Number(r.querySelector('[data-manager-value]').textContent.replace(/,/g, '')))`)) === JSON.stringify(await order("called")));
 
   section("A day, or days of one's own");
   await admin.click('[data-period-switch="p"] a', "Day");
