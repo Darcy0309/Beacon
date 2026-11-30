@@ -41,6 +41,13 @@ assert.deepEqual(pickCallerId({ lines, requested: "(612) 555-0100", areaCode: "7
 assert.deepEqual(pickCallerId({ lines, requested: "+13125550100", areaCode: "715", fallback }), { number: "+17155550100", how: "project" }, "a number not ours is never used");
 assert.deepEqual(pickCallerId({ lines, requested: fallback, fallback }), { number: fallback, how: "chosen" });
 assert.deepEqual(pickCallerId({ lines: [{ ...lines[2] }], areaCode: "888", fallback }), { number: fallback, how: "default" }, "only local lines are picked by area code");
+// A line bought in an overlay (470) calls for its neighbour (770); a line in the area code itself comes first.
+const overlay = { number: "+14705550100", kind: "local", area_code: "470", serves: "770" };
+assert.deepEqual(pickCallerId({ lines: [overlay], areaCode: "770", fallback }), { number: "+14705550100", how: "project" }, "an overlay's line for its neighbour");
+assert.deepEqual(pickCallerId({ lines: [overlay], areaCode: "470", fallback }), { number: "+14705550100", how: "project" }, "…and for its own");
+assert.deepEqual(pickCallerId({ lines: [overlay, { number: "+17705550100", kind: "local", area_code: "770" }], areaCode: "770", fallback }),
+  { number: "+17705550100", how: "project" }, "the area code's own line first");
+assert.deepEqual(pickCallerId({ lines: [{ ...overlay, kind: "main" }], areaCode: "770", fallback }), { number: fallback, how: "default" }, "only local lines");
 
 // The phone's search: an area code, digits, or a label.
 const labelled = [{ number: "+17155550100", label: "Eau Claire, WI" }, { number: "+16125550100", label: "Minneapolis" }];

@@ -14,7 +14,8 @@ export const GREETINGS_BUCKET = "voicemail-greetings";
 /** The account's lines. */
 export async function phoneLines(db) {
   if (!db) return [];
-  const { data, error } = await db.from("phone_lines").select("id, number, kind, label, ring_user_ids, area_code").order("number");
+  // Every column (serves, 20270308, once it's in): a database without it yet still lists its lines.
+  const { data, error } = await db.from("phone_lines").select("*").order("number");
   if (error) console.error("[phone-lines]", error.message);
   return data ?? [];
 }

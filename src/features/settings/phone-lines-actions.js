@@ -20,6 +20,18 @@ async function asAdmin() {
 const ids = (formData, name) => [...new Set(formData.getAll(name).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20);
 const label = (formData) => String(formData.get("label") ?? "").trim().slice(0, 80) || null;
 
+/**
+ * A local line's other area code (one bought in an overlay: 470 calling for 770), as typed; `{}` when there is none
+ * to save (none typed, none before), so a database without the column yet still saves the rest; an error when it
+ * isn't an area code.
+ */
+function servesOf(formData, kind) {
+  const typed = String(formData.get("serves") ?? "").replace(/\D/g, "");
+  const had = String(formData.get("serves_was") ?? "");
+  if (kind !== "local" || !typed) return had ? { serves: null } : {};
+  return /^[2-9]\d{2}$/.test(typed) ? { serves: typed } : { error: "An area code is 3 digits, not starting with 0 or 1." };
+}
+
 /** A line added: its number, what it is for, a label ("Signature Marketing", "Eau Claire, WI"), and whom it rings. */
 export async function addPhoneLine(prevState, formData) {
   const { supabase, me } = await asAdmin();
@@ -28,14 +40,16 @@ export async function addPhoneLine(prevState, formData) {
   if (!number) return fail("Enter a US phone number, like (715) 555-0100.", { number: "Enter a 10-digit number" });
   const kind = String(formData.get("kind") ?? "");
   if (!KIND_LABEL[kind]) return fail("Choose what the line is for.", { kind: "Choose one" });
-  const { error } = await supabase.from("phone_lines").insert({ number, kind, label: label(formData), ring_user_ids: kind === "main" ? ids(formData, "ring") : [], created_by: me.id });
+  const serves = servesOf(formData, kind);
+  if (serves.error) return fail(serves.error, { serves: serves.error });
+  const { error } = await supabase.from("phone_lines").insert({ number, kind, label: label(formData), ring_user_ids: kind === "main" ? ids(formData, "ring") : [], ...serves, created_by: me.id });
   if (error) return fail(error.code === "23505" ? `${lineNumberLabel(number)} is already one of the lines.` : error);
   await logActivity(supabase, "settings.phone_line", { detail: `added ${lineNumberLabel(number)} (${KIND_LABEL[kind]})`, userId: me.id });
   revalidatePath("/settings/[area]", "page");
   return ok({ number });
 }
 
-/** A line changed: what it is for, its label, whom it rings. */
+/** A line changed: what it is for, its label, whom it rings, the other area code a local one calls for. */
 export async function updatePhoneLine(prevState, formData) {
   const { supabase, me } = await asAdmin();
   if (!me) return fail("Only an administrator sets the phone lines.");
@@ -43,7 +57,9 @@ export async function updatePhoneLine(prevState, formData) {
   const kind = String(formData.get("kind") ?? "");
   if (!Number.isInteger(id) || id < 1) return fail("That line is no longer there.");
   if (!KIND_LABEL[kind]) return fail("Choose what the line is for.");
-  const { data, error } = await supabase.from("phone_lines").update({ kind, label: label(formData), ring_user_ids: kind === "main" ? ids(formData, "ring") : [] })
+  const serves = servesOf(formData, kind);
+  if (serves.error) return fail(serves.error, { serves: serves.error });
+  const { data, error } = await supabase.from("phone_lines").update({ kind, label: label(formData), ring_user_ids: kind === "main" ? ids(formData, "ring") : [], ...serves })
     .eq("id", id).select("number").maybeSingle();
   if (error) return fail(error);
   if (!data) return fail("That line is no longer there.");

@@ -39,7 +39,7 @@ export default function CallerIdPicker({ value, onChange, disabled = false }) {
   const [lines, setLines] = useState([]);
   useEffect(() => {
     let gone = false;
-    createClient().from("phone_lines").select("number, kind, label, area_code").order("number").then(({ data }) => {
+    createClient().from("phone_lines").select("*").order("number").then(({ data }) => {
       if (!gone) setLines(data ?? []);
     }, () => {});
     return () => {
@@ -52,7 +52,8 @@ export default function CallerIdPicker({ value, onChange, disabled = false }) {
   const local = lines.filter((l) => l.kind === "local");
   const others = lines.filter((l) => l.kind !== "local");
   const option = (l) => (
-    <option key={l.number} value={l.number}>{`${l.area_code} · ${l.label ? `${l.label} · ` : ""}${lineNumberLabel(l.number)}`}</option>
+    // A line bought in an overlay leads with the area code it calls for, so typing that code jumps to it.
+    <option key={l.number} value={l.number}>{`${l.serves ?? l.area_code} · ${l.label ? `${l.label} · ` : ""}${lineNumberLabel(l.number)}`}</option>
   );
   return (
     <label className="mt-2 flex items-center justify-center gap-1.5 text-[0.7rem] text-muted-foreground" data-caller-id>

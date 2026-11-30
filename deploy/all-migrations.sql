@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-11-25: 172 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-11-30: 173 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -29733,6 +29733,19 @@ begin
 end $function$;
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270308100000_phone_line_serves.sql
+-- ==============================================================================================================
+
+-- A local line's other area code (Sean, Nov 2026: caller IDs by the project's area code). Where Twilio had no number
+-- left in an area code, the line was bought in the overlay that shares its map (470 for 770, 929 for 917): `serves`
+-- is the area code it calls for besides its own, so Auto picks it for a project there. Its own area code first.
+--
+-- Safe to run more than once.
+
+alter table public.phone_lines add column if not exists serves text check (serves ~ '^[2-9][0-9]{2}$');
+create index if not exists phone_lines_serves on public.phone_lines (serves) where kind = 'local' and serves is not null;
 
 -- Every API sees the new tables and functions at once.
 notify pgrst, 'reload schema';

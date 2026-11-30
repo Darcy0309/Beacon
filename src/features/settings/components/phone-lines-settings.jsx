@@ -43,12 +43,15 @@ function LineRow({ line, staff }) {
   return (
     <form action={action} className="grid gap-3 border-b border-[var(--panel-border)] px-5 py-4 last:border-0 lg:grid-cols-[11rem_12rem_1fr_auto]" data-phone-line={line.number}>
       <input type="hidden" name="id" value={line.id} />
-      <div className="font-semibold tabular-nums">{lineNumberLabel(line.number)}<div className="text-xs font-normal text-muted-foreground">Area code {line.area_code}</div></div>
+      <div className="font-semibold tabular-nums">{lineNumberLabel(line.number)}<div className="text-xs font-normal text-muted-foreground">Area code {line.area_code}{line.serves ? `, calls for ${line.serves}` : ""}</div></div>
       <div className="space-y-2">
         <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)} className={`${SELECT} w-full`} aria-label="What the line is for">
           {LINE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <Input name="label" defaultValue={line.label ?? ""} maxLength={80} aria-label="Label" />
+        <input type="hidden" name="serves_was" value={line.serves ?? ""} />
+        {kind === "local" ? <Input name="serves" defaultValue={line.serves ?? ""} maxLength={3} inputMode="numeric" aria-label="Also calls for area code"
+          placeholder="Also calls for area code" title="An overlay's line (470) calling for its neighbour (770): Auto picks it for projects there" data-line-serves /> : null}
       </div>
       <div className="min-w-0 text-xs text-muted-foreground">
         {kind === "main" ? <People staff={staff} field="ring" chosen={line.ring_user_ids ?? []} label="Rings (then their voicemail)" /> : LINE_KINDS.find(([k]) => k === kind)?.[2]}
@@ -97,7 +100,7 @@ export default function PhoneLinesSettings({ lines = [], staff = [], value = {} 
       </p>
 
       <div className="mt-3 border-t border-[var(--panel-border)]">
-        {lines.length ? lines.map((l) => <LineRow key={`${l.id}|${l.kind}|${l.label}|${(l.ring_user_ids ?? []).join(",")}`} line={l} staff={staff} />)
+        {lines.length ? lines.map((l) => <LineRow key={`${l.id}|${l.kind}|${l.label}|${l.serves}|${(l.ring_user_ids ?? []).join(",")}`} line={l} staff={staff} />)
           : <p className="px-5 py-4 text-sm text-muted-foreground" data-no-phone-lines>No lines yet: calls go out from, and come in to, the one Twilio number.</p>}
       </div>
 
@@ -108,6 +111,8 @@ export default function PhoneLinesSettings({ lines = [], staff = [], value = {} 
             {LINE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <Input name="label" maxLength={80} aria-label="Label" />
+          {addKind === "local" ? <Input name="serves" maxLength={3} inputMode="numeric" aria-label="Also calls for area code"
+            placeholder="Also calls for area code" title="An overlay's line (470) calling for its neighbour (770): Auto picks it for projects there" /> : null}
         </div>
         <div className="min-w-0 text-xs text-muted-foreground">
           {addKind === "main" ? <People staff={staff} field="ring" label="Rings (then their voicemail)" /> : LINE_KINDS.find(([k]) => k === addKind)?.[2]}

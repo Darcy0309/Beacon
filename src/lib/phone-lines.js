@@ -57,9 +57,10 @@ export const boxParam = (box) => (!box ? "" : box.kind === "general" ? "general"
 /**
  * The caller ID a call goes out with: the one asked for when it is one of ours; else, picked for the call
  * (Sean: managers "used a local callerID depending on where they're calling"), the local line in the project's
- * area code (its office phone, as Project Info shows it); else the company's own number.
+ * area code (its office phone, as Project Info shows it), its own area code first, then one bought in an overlay
+ * for it (`serves`: 470 for 770); else the company's own number.
  *
- *   lines      [{ number, kind, area_code }]   the account's lines
+ *   lines      [{ number, kind, area_code, serves? }]   the account's lines
  *   requested  the number the phone asked for, or "auto" / nothing
  *   areaCode   the project's area code, when the call is from a lead
  *   fallback   TWILIO_CALLER_ID
@@ -68,7 +69,8 @@ export const boxParam = (box) => (!box ? "" : box.kind === "general" ? "general"
 export function pickCallerId({ lines = [], requested = null, areaCode = null, fallback }) {
   const asked = e164(requested);
   if (asked && (asked === fallback || lines.some((l) => l.number === asked))) return { number: asked, how: "chosen" };
-  const local = areaCode ? lines.find((l) => l.kind === "local" && l.area_code === areaCode) : null;
+  const locals = areaCode ? lines.filter((l) => l.kind === "local") : [];
+  const local = locals.find((l) => l.area_code === areaCode) ?? locals.find((l) => l.serves === areaCode);
   if (local) return { number: local.number, how: "project" };
   return { number: fallback, how: "default" };
 }
@@ -81,6 +83,6 @@ export function searchLines(lines, typed) {
   const t = String(typed ?? "").trim().toLowerCase();
   const digits = t.replace(/\D/g, "");
   return lines
-    .filter((l) => !t || (digits && l.number.includes(digits)) || (l.label ?? "").toLowerCase().includes(t))
+    .filter((l) => !t || (digits && (l.number.includes(digits) || (l.serves ?? "").startsWith(digits))) || (l.label ?? "").toLowerCase().includes(t))
     .sort((a, b) => a.number.localeCompare(b.number));
 }

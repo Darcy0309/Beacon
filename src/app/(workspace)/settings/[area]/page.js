@@ -53,7 +53,7 @@ const AREAS = {
     const supabase = await createClient();
     const [{ settings }, lines, callers] = await Promise.all([
       getSettings(),
-      supabase.from("phone_lines").select("id, number, kind, label, ring_user_ids, area_code").order("kind").order("number"),
+      supabase.from("phone_lines").select("*").order("kind").order("number"),
       supabase.from("users").select("id, first_name, last_name, email, phone_ext").in("role", ["admin", "manager", "agent"]).eq("status", "active")
         .is("deleted_at", null).order("first_name").order("last_name").limit(500),
     ]);
