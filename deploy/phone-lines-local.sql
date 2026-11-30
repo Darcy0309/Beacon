@@ -1,5 +1,5 @@
--- Lighthouse, LIVE: the local caller-ID numbers bought in Twilio from Sean's list (Nov 26 and Nov 30, 2026), as
--- Phone Lines. 91 lines, kind 'local', labelled as the list names them; one bought in an overlay (470 for 770)
+-- Lighthouse, LIVE: the local caller-ID numbers bought in Twilio from Sean's list (Nov 26 and Nov 30, 2026; the APPTS duplicates left out, San Antonio's 726 added), as
+-- Phone Lines. 89 lines, kind 'local', labelled as the list names them; one bought in an overlay (470 for 770)
 -- says the area code it calls for (serves), so Auto picks it for a project there.
 -- Run it whole in the Supabase SQL editor. Safe to run again: a number already listed keeps its kind and gets the
 -- label and area code below.
@@ -14,9 +14,13 @@
 alter table public.phone_lines add column if not exists serves text check (serves ~ '^[2-9][0-9]{2}$');
 create index if not exists phone_lines_serves on public.phone_lines (serves) where kind = 'local' and serves is not null;
 
+-- The duplicate APPTS lines Sean doesn't need (Nov 30), off the list if an earlier run added them.
+delete from public.phone_lines where number in ('+19208069327', '+14148771372', '+16089056991');
+
 insert into public.phone_lines (number, kind, label, serves) values
   ('+12057494003', 'local', 'AL', null),
   ('+12086485842', 'local', 'ID', null),
+  ('+17262630358', 'local', 'TX (San Antonio)', '210'),
   ('+16105025066', 'local', 'PA (Southeast)', '215'),
   ('+12193277845', 'local', 'IN (No West)', null),
   ('+12394214946', 'local', 'FL (Fort Myers)', null),
@@ -35,7 +39,6 @@ insert into public.phone_lines (number, kind, label, serves) values
   ('+16693324214', 'local', 'CA (Santa Clara/Santa Cruz)', '408'),
   ('+14126348929', 'local', 'PA (West)', null),
   ('+14148009257', 'local', 'WI (Milwaukee area)', null),
-  ('+14148771372', 'local', 'WI (Milwaukee area) - APPTS', null),
   ('+14197076027', 'local', 'OH (TOLEDO - NW AREA)', null),
   ('+14238069204', 'local', 'TN (South East/Knoxville)', null),
   ('+14257327477', 'local', 'WA (Seattle/Bellevue)', null),
@@ -53,7 +56,6 @@ insert into public.phone_lines (number, kind, label, serves) values
   ('+15746359358', 'local', 'IN (North/Central)', null),
   ('+16067663805', 'local', 'KY (Monticello - south KY)', null),
   ('+16086556641', 'local', 'WI (Southwest area)', null),
-  ('+16089056991', 'local', 'WI (Southwest area) - APPTS', null),
   ('+16124452592', 'local', 'MN (St Paul)', null),
   ('+13802938580', 'local', 'OH (Columbus)', '614'),
   ('+16292630676', 'local', 'TN (Central TN/Nashville)', '615'),
@@ -100,7 +102,6 @@ insert into public.phone_lines (number, kind, label, serves) values
   ('+12792794225', 'local', 'CA (Sacramento)', '916'),
   ('+19294166745', 'local', 'NY', '917'),
   ('+19182964349', 'local', 'OK (TULSA)', null),
-  ('+19208069327', 'local', 'WI (Green Bay area) - APPTS', null),
   ('+19209560292', 'local', 'WI (Green Bay area)', null),
   ('+19282284454', 'local', 'AZ (Prescott)', null),
   ('+19498944013', 'local', 'CA (So CA OC)', null),
@@ -108,5 +109,5 @@ insert into public.phone_lines (number, kind, label, serves) values
   ('+19897124618', 'local', 'MI (North)', null)
 on conflict (number) do update set label = excluded.label, serves = excluded.serves;
 
--- Check: 91 local lines, 25 of them calling for another area code.
+-- Check: 89 local lines, 26 of them calling for another area code.
 select count(*) filter (where kind = 'local') as local_lines, count(serves) as overlay_lines from public.phone_lines;
