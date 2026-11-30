@@ -27,7 +27,7 @@ export default function CallLogRow({ children, rowProps, recording, ours, theirs
     return (
       <TableRow {...rowProps}>
         {children}
-        <TableCell className="min-w-44"><RecordingPlayer src={`/api/phone/recordings/${recording.sid}`} seconds={recording.seconds} /></TableCell>
+        <TableCell className="min-w-72"><RecordingPlayer src={`/api/phone/recordings/${recording.sid}`} seconds={recording.seconds} className="" /></TableCell>
       </TableRow>
     );
   }
@@ -105,9 +105,10 @@ function WithTranscript({ children, rowProps, recording, ours, theirs, colSpan }
   return (
     <TableRow {...rowProps}>
       {children}
-      <TableCell className="min-w-44">
+      <TableCell className="min-w-[25rem]">
+        {/* The player and its two buttons on one line, centred on each other (Nov 2026). */}
         <div className="flex items-center gap-2" data-call-recording={sid}>
-          <RecordingPlayer src={`/api/phone/recordings/${sid}`} seconds={recording.seconds} />
+          <RecordingPlayer src={`/api/phone/recordings/${sid}`} seconds={recording.seconds} className="min-w-64 flex-1" />
           {pop("transcript", "Transcription", <FileText className="size-3.5 text-primary" aria-hidden />, (
             <button type="button" onClick={showTranscript} disabled={asking} aria-expanded={view === "transcript"} data-call-transcript-toggle
               title={view === "transcript" ? "Hide transcription" : "Show transcription"} aria-label={view === "transcript" ? "Hide transcription" : "Show transcription"}

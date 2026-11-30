@@ -58,8 +58,12 @@ export default function CallRecordingCard({ voicemail: v, at, leadHref = null })
   );
 }
 
-/** A recording: play or pause, how far along (pressed anywhere on the track to go there), and how long. */
-export function RecordingPlayer({ src, seconds = 0 }) {
+/**
+ * A recording: play or pause, how far along (the player's background filling as it plays, pressed anywhere to go
+ * there), and how long.
+ * `className` in place of its own space above (mt-3), for a row it sits in beside other buttons (the Call Log).
+ */
+export function RecordingPlayer({ src, seconds = 0, className = "mt-3" }) {
   const audio = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -96,8 +100,10 @@ export function RecordingPlayer({ src, seconds = 0 }) {
       if (err?.name === "NotSupportedError" && audio.current === a) toast.error("That recording couldn't be loaded. Try again.");
     });
   };
+  // The whole player is the track: pressed anywhere (but its button), it goes to that point of the recording.
+  const box = useRef(null);
   const seek = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
+    const r = box.current.getBoundingClientRect();
     const a = get();
     if (!total) return;
     a.currentTime = Math.min(total, Math.max(0, ((e.clientX - r.left) / r.width) * total));
@@ -106,13 +112,19 @@ export function RecordingPlayer({ src, seconds = 0 }) {
 
   const pct = total ? Math.min(100, (at / total) * 100) : 0;
   return (
-    <div className="mt-3 flex items-center gap-3 rounded-lg border border-[var(--panel-border)] bg-background/60 px-3 py-2" data-recording-player>
-      <button type="button" onClick={toggle} aria-label={playing ? "Pause the recording" : "Play the recording"} data-recording-play
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 active:scale-95">
+    <div ref={box} onClick={seek} data-recording-player
+      className={cn("relative flex cursor-pointer items-center gap-3 overflow-hidden rounded-lg border border-[var(--panel-border)] bg-background/60 px-3 py-2", className)}>
+      {/* How far along (Sean, Nov 2026: "not a line bar: fill the background"): the box itself fills as it plays. */}
+      <span aria-hidden className="recording-fill pointer-events-none absolute inset-y-0 left-0" data-playing={playing ? "" : undefined}
+        style={{ width: `${pct}%` }} data-recording-progress>
+        <span className="recording-wave" />
+      </span>
+      <button type="button" onClick={(e) => { e.stopPropagation(); toggle(); }} aria-label={playing ? "Pause the recording" : "Play the recording"} data-recording-play
+        className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 active:scale-95">
         {loading ? <Loader2 className="size-4 animate-spin" /> : playing ? <Pause className="size-4" /> : <Play className="ml-0.5 size-4" />}
       </button>
       <div role="slider" aria-label="Where in the recording" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(at)}
-        tabIndex={0} onClick={seek} data-recording-track
+        tabIndex={0} data-recording-track
         onKeyDown={(e) => {
           const a = audio.current;
           if (!a || !total || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
@@ -120,10 +132,8 @@ export function RecordingPlayer({ src, seconds = 0 }) {
           a.currentTime = Math.min(total, Math.max(0, a.currentTime + (e.key === "ArrowRight" ? 5 : -5)));
           setAt(a.currentTime);
         }}
-        className="relative h-1.5 flex-1 cursor-pointer rounded-full bg-muted">
-        <span className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${pct}%` }} />
-      </div>
-      <span className="shrink-0 text-xs tabular-nums text-muted-foreground" data-recording-time>
+        className="relative h-8 min-w-20 flex-1 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
+      <span className="relative shrink-0 text-xs tabular-nums text-muted-foreground" data-recording-time>
         {callClock(at * 1000)} / {callClock(total * 1000)}
       </span>
     </div>

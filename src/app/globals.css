@@ -241,6 +241,56 @@
   background-color: color-mix(in srgb, var(--card) 80%, transparent);
   border-radius: var(--radius-xl);
 }
+/* A recording's progress (Sean, Nov 2026: "fill the background … add some effect, not just a simple colour"): the
+   player fills with the accent in a gradient that strengthens toward its edge, over a waveform; while it plays the
+   waveform flows and pulses, a sheen sweeps through and its leading edge glows. Still for anyone who asks for less
+   motion. */
+.recording-fill {
+  transition: width 200ms linear;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 8%, transparent), color-mix(in srgb, var(--primary) 30%, transparent));
+}
+/* The waveform: bars of differing heights, in the accent, repeated along the fill. */
+.recording-wave {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--primary) 32%, transparent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 20'%3E%3Crect x='0' y='7.0' width='2' height='6.0' rx='1'/%3E%3Crect x='4' y='4.0' width='2' height='12.0' rx='1'/%3E%3Crect x='8' y='5.5' width='2' height='9.0' rx='1'/%3E%3Crect x='12' y='2.0' width='2' height='16.0' rx='1'/%3E%3Crect x='16' y='4.5' width='2' height='11.0' rx='1'/%3E%3Crect x='20' y='6.5' width='2' height='7.0' rx='1'/%3E%3Crect x='24' y='3.0' width='2' height='14.0' rx='1'/%3E%3Crect x='28' y='0.5' width='2' height='19.0' rx='1'/%3E%3Crect x='32' y='5.0' width='2' height='10.0' rx='1'/%3E%3Crect x='36' y='6.0' width='2' height='8.0' rx='1'/%3E%3Crect x='40' y='3.5' width='2' height='13.0' rx='1'/%3E%3Crect x='44' y='7.0' width='2' height='6.0' rx='1'/%3E%3C/svg%3E") left center / 36px 70% repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 20'%3E%3Crect x='0' y='7.0' width='2' height='6.0' rx='1'/%3E%3Crect x='4' y='4.0' width='2' height='12.0' rx='1'/%3E%3Crect x='8' y='5.5' width='2' height='9.0' rx='1'/%3E%3Crect x='12' y='2.0' width='2' height='16.0' rx='1'/%3E%3Crect x='16' y='4.5' width='2' height='11.0' rx='1'/%3E%3Crect x='20' y='6.5' width='2' height='7.0' rx='1'/%3E%3Crect x='24' y='3.0' width='2' height='14.0' rx='1'/%3E%3Crect x='28' y='0.5' width='2' height='19.0' rx='1'/%3E%3Crect x='32' y='5.0' width='2' height='10.0' rx='1'/%3E%3Crect x='36' y='6.0' width='2' height='8.0' rx='1'/%3E%3Crect x='40' y='3.5' width='2' height='13.0' rx='1'/%3E%3Crect x='44' y='7.0' width='2' height='6.0' rx='1'/%3E%3C/svg%3E") left center / 36px 70% repeat-x;
+}
+/* The leading edge: a thin bright line with a soft glow. */
+.recording-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 2px;
+  background: var(--primary);
+  box-shadow: 0 0 10px 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+/* The sheen, sweeping through while it plays. */
+.recording-fill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, white 35%, transparent) 50%, transparent 80%) -150% 0 / 60% 100% no-repeat;
+  opacity: 0;
+}
+/* While it plays (Sean, Nov 2026: "I want motion animation"): the waveform flows past and its bars rise and fall
+   like a level meter; held still when paused. */
+.recording-fill[data-playing] .recording-wave { animation: recording-flow 1.2s linear infinite, recording-level 0.9s ease-in-out infinite alternate; }
+@keyframes recording-flow { from { -webkit-mask-position-x: 0; mask-position-x: 0; } to { -webkit-mask-position-x: -36px; mask-position-x: -36px; } }
+@keyframes recording-level { from { -webkit-mask-size: 36px 45%; mask-size: 36px 45%; } to { -webkit-mask-size: 36px 95%; mask-size: 36px 95%; } }
+.recording-fill[data-playing]::after { opacity: 1; animation: recording-edge 1.4s ease-in-out infinite; }
+.recording-fill[data-playing]::before { opacity: 1; animation: recording-sheen 2.4s ease-in-out infinite; }
+@keyframes recording-sheen { to { background-position: 250% 0; } }
+@keyframes recording-edge { 50% { box-shadow: 0 0 16px 4px color-mix(in srgb, var(--primary) 70%, transparent); } }
+.dark .recording-fill::before { background-image: linear-gradient(100deg, transparent 20%, color-mix(in srgb, white 14%, transparent) 50%, transparent 80%); }
+@media (prefers-reduced-motion: reduce) {
+  .recording-fill { transition: none; }
+  .recording-fill[data-playing]::before, .recording-fill[data-playing]::after, .recording-fill[data-playing] .recording-wave { animation: none; }
+}
+
 /* Settings' area tiles (Nov 2026): pointed at, a tile lifts and its edge and shadow take the accent; the same when
    tabbed to. Above the panels' own rules, which the utility classes can't beat. */
 [data-settings-area] [data-panel] {

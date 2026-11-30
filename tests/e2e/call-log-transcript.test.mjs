@@ -4,7 +4,7 @@
  *
  *   node tests/run.mjs tests/e2e/call-log-transcript.test.mjs
  */
-import { check, finish, section, until } from "../support/assert.mjs";
+import { check, finish, section, sleep, until } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
 
@@ -40,6 +40,22 @@ try {
   const buttons = await until(() => admin.ev(`(() => { const box = document.querySelector('tr[data-call="${RECORDED}"] [data-call-recording="${REC}"]'); return box ? [...box.querySelectorAll('button[aria-label]')].map((b) => b.getAttribute('aria-label')) : null; })()`), { timeout: 15000 });
   check("beside its player: round Show transcription and AI summary buttons", JSON.stringify(buttons?.slice(-2)) === JSON.stringify(["Show transcription", "AI summary"]), JSON.stringify(buttons));
   check("…nothing open to begin with", !(await admin.ev(`!!document.querySelector('[data-call-panel]')`)));
+  // On one line, centred on each other, and a progress bar wide enough to see (Nov 2026).
+  const line = await admin.ev(`(() => { const box = document.querySelector('[data-call-recording="${REC}"]'); const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+    return { player: mid(box.querySelector('[data-recording-player]')), buttons: [...box.querySelectorAll('[data-call-transcript-toggle], [data-call-summary-toggle]')].map(mid),
+      bar: Math.round(box.querySelector('[data-recording-track]').getBoundingClientRect().width) }; })()`);
+  check("…the two buttons centred on the player", line.buttons.length === 2 && line.buttons.every((m) => Math.abs(m - line.player) <= 1.5), JSON.stringify(line));
+  // How far along fills the player's whole background, not a thin line (Sean, Nov 2026).
+  const fill = await admin.ev(`(() => { const p = document.querySelector('[data-call-recording="${REC}"] [data-recording-player]'); const f = p.querySelector('[data-recording-progress]').getBoundingClientRect(), b = p.getBoundingClientRect(); return Math.abs(f.height - b.height) <= 2; })()`);
+  check("…and how far along fills its whole background", fill && line.bar >= 80, JSON.stringify(line));
+  const fits = await admin.ev(`(() => { const p = document.querySelector('[data-call-recording="${REC}"] [data-recording-player]'), t = p.querySelector('[data-recording-time]'); return t.getBoundingClientRect().right <= p.getBoundingClientRect().right - 4; })()`);
+  check("…its time inside the player, not past its edge", fits);
+  // While it plays, the waveform flows and pulses (Sean, Nov 2026: "I want motion animation").
+  await admin.ev(`document.querySelector('[data-call-recording="${REC}"] [data-recording-progress]').setAttribute('data-playing', '')`);
+  const wave = () => admin.ev(`(() => { const w = getComputedStyle(document.querySelector('[data-call-recording="${REC}"] .recording-wave')); return (w.maskPosition || w.webkitMaskPosition) + '|' + (w.maskSize || w.webkitMaskSize); })()`);
+  const w1 = await wave(); await sleep(400); const w2 = await wave();
+  check("…and its waveform moves while it plays", w1 !== w2, `${w1} → ${w2}`);
+  await admin.ev(`document.querySelector('[data-call-recording="${REC}"] [data-recording-progress]').removeAttribute('data-playing')`);
   await admin.click(`[data-call-recording="${REC}"] [data-call-transcript-toggle]`);
   const shown = await until(() => admin.ev(`document.querySelector('[data-call-panel="transcript"] [data-call-transcript]')?.innerText ?? null`));
   check("Show transcription opens it in a panel: each line, who said it and when", Boolean(shown?.includes("Sean Fitzgerald: Hi, this is Sean") && shown.includes(`${TAG} Gardner Electric: Hi Sean`) && shown.includes("0:03")), shown);
