@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/server/session";
 import { canCall, twilioConfig } from "@/lib/server/twilio";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { parseRange } from "@/lib/http-range";
 
 export const dynamic = "force-dynamic";
 
@@ -31,16 +32,41 @@ export async function GET(request, { params }) {
   const config = twilioConfig();
   if (!config) return NextResponse.json({ error: "Twilio is not set up on the server" }, { status: 503 });
 
-  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Recordings/${sid}.mp3`, {
-    headers: { authorization: `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64")}` },
+  // Jumping to a point in it (Sean, Nov 2026: pressed further along, it went back to the start): a player asks for
+  // the part from there on (a Range request), and gets just that (206), with the whole length and Accept-Ranges, so
+  // it can go anywhere. Asked of Twilio as it is; if Twilio sends the whole file instead, the part is cut from it here.
+  const range = request.headers.get("range");
+  // TWILIO_API_URL only for the tests' stand-in, as twilioApi().
+  const api = (process.env.TWILIO_API_URL?.trim() || "https://api.twilio.com").replace(/\/+$/, "");
+  const res = await fetch(`${api}/2010-04-01/Accounts/${config.accountSid}/Recordings/${sid}.mp3`, {
+    headers: { authorization: `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64")}`, ...(range ? { range } : {}) },
     cache: "no-store",
   });
   if (!res.ok) return NextResponse.json({ error: res.status === 404 ? "No such recording" : "Twilio could not send it" }, { status: res.status === 404 ? 404 : 502 });
-  return new NextResponse(res.body, {
-    headers: {
-      "content-type": "audio/mpeg",
-      "content-disposition": `inline; filename="${sid}.mp3"`,
-      "cache-control": "private, no-store",
-    },
-  });
+  const base = {
+    "content-type": "audio/mpeg",
+    "content-disposition": `inline; filename="${sid}.mp3"`,
+    "cache-control": "private, no-store",
+    "accept-ranges": "bytes",
+  };
+  // Twilio sent the part asked for: passed on as it is.
+  if (res.status === 206) {
+    const headers = { ...base };
+    for (const h of ["content-range", "content-length"]) if (res.headers.get(h)) headers[h] = res.headers.get(h);
+    return new NextResponse(res.body, { status: 206, headers });
+  }
+  // The whole file: its length said, and the part asked for cut from it.
+  const whole = Buffer.from(await res.arrayBuffer());
+  const part = parseRange(range, whole.length);
+  if (part === "unsatisfiable") {
+    return new NextResponse(null, { status: 416, headers: { ...base, "content-range": `bytes */${whole.length}` } });
+  }
+  if (part) {
+    const [start, end] = part;
+    return new NextResponse(whole.subarray(start, end + 1), {
+      status: 206,
+      headers: { ...base, "content-range": `bytes ${start}-${end}/${whole.length}`, "content-length": String(end - start + 1) },
+    });
+  }
+  return new NextResponse(whole, { headers: { ...base, "content-length": String(whole.length) } });
 }

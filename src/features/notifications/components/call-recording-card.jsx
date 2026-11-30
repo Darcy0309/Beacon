@@ -58,6 +58,9 @@ export default function CallRecordingCard({ voicemail: v, at, leadHref = null })
   );
 }
 
+// The recording playing on the page (Sean, Nov 2026: two played at once): starting one pauses the other.
+let playingNow = null;
+
 /**
  * A recording: play or pause, how far along (the player's background filling as it plays, pressed anywhere to go
  * there), and how long.
@@ -78,8 +81,13 @@ export function RecordingPlayer({ src, seconds = 0, className = "mt-3" }) {
     a.src = src;
     a.onloadedmetadata = () => Number.isFinite(a.duration) && a.duration > 0 && setTotal(a.duration);
     a.ontimeupdate = () => setAt(a.currentTime);
-    a.onplaying = () => { setLoading(false); setPlaying(true); };
-    a.onpause = () => setPlaying(false);
+    a.onplaying = () => {
+      if (playingNow && playingNow !== a) playingNow.pause();
+      playingNow = a;
+      setLoading(false);
+      setPlaying(true);
+    };
+    a.onpause = () => { if (playingNow === a) playingNow = null; setPlaying(false); };
     a.onended = () => { setPlaying(false); setAt(0); };
     a.onerror = () => {
       setLoading(false);
