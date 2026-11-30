@@ -99,10 +99,28 @@ try {
   section("Putting a rep on a project and taking them off");
   await admin.go(`/projects/${PROJECT}`, 4000);
   check("Sean holds all 8 to start", held(SEAN) === 8);
-  await admin.fill(`#add-rep-${PROJECT}`, String(RACHEL));
-  await admin.click("button", "Add to project");
-  check("adding Rachel says what moved", /4 names moved/.test((await admin.waitToast(/is on this project/)) ?? ""), await admin.toasts());
-  check("…and splits the names 4 and 4", await until(() => held(SEAN) === 4 && held(RACHEL) === 4), `${held(SEAN)} / ${held(RACHEL)}`);
+  // Several at once (Sean, Nov 2026): Choose reps, tick, save once.
+  const choose = async (ids) => {
+    await admin.click("[data-choose-reps]");
+    await until(() => admin.ev(`!!document.querySelector('[data-choose-reps-dialog]')`));
+    for (const id of ids) await admin.click(`[data-rep-choice="${id}"] input`);
+    await admin.click("[data-choose-reps-save]");
+  };
+  check("Choose reps: those on it ticked to begin with", await (async () => {
+    await admin.click("[data-choose-reps]");
+    await until(() => admin.ev(`!!document.querySelector('[data-choose-reps-dialog]')`));
+    const ok = await admin.ev(`document.querySelector('[data-rep-choice="${SEAN}"] input')?.checked === true && document.querySelector('[data-rep-choice="${RACHEL}"] input')?.checked === false`);
+    await admin.key("Escape");
+    await until(() => admin.ev(`!document.querySelector('[data-choose-reps-dialog]')`));
+    return ok;
+  })());
+  await choose([RACHEL, MIKE]);
+  check("adding Rachel and Mike in one go says so", /2 added/.test((await admin.waitToast(/Reps saved/)) ?? ""), await admin.toasts());
+  check("…the 8 names shared between the three", await until(() => held(SEAN) + held(RACHEL) + held(MIKE) === 8 && [SEAN, RACHEL, MIKE].every((u) => held(u) >= 2)),
+    `${held(SEAN)} / ${held(RACHEL)} / ${held(MIKE)}`);
+  check("…both in the table", await until(() => admin.ev(`!!document.querySelector('tr[data-rep="${RACHEL}"]') && !!document.querySelector('tr[data-rep="${MIKE}"]')`)));
+  await choose([MIKE]);
+  check("Mike unticked: off, his names back to the two, 4 and 4", Boolean(await until(() => held(SEAN) === 4 && held(RACHEL) === 4 && held(MIKE) === 0)), `${held(SEAN)} / ${held(RACHEL)} / ${held(MIKE)}`);
   check("…and she is in the table", await until(async () => (await cells(admin, `tr[data-rep="${RACHEL}"]`))[1] === "4"));
   await admin.click(`button[aria-label="Take Rachel Colestock off this project"]`);
   check("taking her off asks first, saying where her names go", /Their 4 names go to the others/.test(await admin.text()));

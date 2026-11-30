@@ -120,6 +120,41 @@ export async function setProjectRep(formData) {
   return ok({ message: sharedOut(data) });
 }
 
+/**
+ * Several reps on and off a project at once (Sean, Nov 2026: "pick multiple people and just do it one time versus one
+ * by one"): `add` and `remove`, each a user id (repeated). The names still to call are shared out once
+ * (set_project_reps()). A database without that function yet (its migration, 20270310, not run): one at a time.
+ */
+export async function setProjectReps(formData) {
+  const projectId = idFrom(formData, "project_id");
+  const ids = (key) => [...new Set(formData.getAll(key).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const add = ids("add");
+  const remove = ids("remove").filter((id) => !add.includes(id));
+  if (!projectId) return fail("That project no longer exists");
+  if (!add.length && !remove.length) return fail("Nobody to add or take off");
+
+  const supabase = await createClient();
+  let { data, error } = await supabase.rpc("set_project_reps", { p_project_id: projectId, p_add: add, p_remove: remove });
+  if (error && /set_project_reps|schema cache|PGRST202/i.test(`${error.code} ${error.message}`)) {
+    for (const [list, on] of [[add, true], [remove, false]]) {
+      for (const userId of list) {
+        ({ data, error } = await supabase.rpc("set_project_rep", { p_project_id: projectId, p_user_id: userId, p_on: on }));
+        if (error) break;
+      }
+      if (error) break;
+    }
+  }
+  if (error) return fail(error);
+
+  await logActivity(supabase, "project.reps", {
+    entity: "project", entityId: projectId,
+    detail: `${add.length ? `added users ${add.join(", ")}` : ""}${add.length && remove.length ? "; " : ""}${remove.length ? `took off users ${remove.join(", ")}` : ""} · ${data?.moved ?? 0} names moved`,
+  });
+  revalidatePath("/projects");
+  revalidatePath(`/projects/${projectId}`);
+  return ok({ message: sharedOut(data) });
+}
+
 /** Share a project's names still to call evenly across its reps again. */
 export async function redistributeProject(formData) {
   const projectId = idFrom(formData, "project_id");
