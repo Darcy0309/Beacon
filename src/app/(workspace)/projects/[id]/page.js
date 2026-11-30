@@ -1,6 +1,6 @@
 import Link from "@/components/shared/intent-link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Target, CalendarCheck, ListChecks, PhoneCall, CalendarSearch, ArrowRight, Percent, Download, ClipboardList, Copy, Pencil, Send, TrendingUp } from "lucide-react";
+import { ArrowLeft, Target, CalendarCheck, ListChecks, PhoneCall, CalendarSearch, ArrowRight, Percent, Download, ClipboardCheck, ClipboardList, Copy, Pencil, Send, TrendingUp } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import ToneBadge from "@/components/shared/tone-badge";
 import ResultBadge from "@/components/shared/result-badge";
@@ -39,14 +39,16 @@ import { getProject, getProjectMonthCounts, getProjectOverview, getProjectTeam, 
 import { getXdatesByMonth } from "@/features/reports/queries";
 import { getAssignableStaff } from "@/features/users/queries";
 import { getLookups } from "@/lib/server/lookups";
-import { getBusinessToday } from "@/lib/server/business-day";
+import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
+import { getClientAppointments } from "@/features/appointments/queries";
+import ClientAppointments from "@/features/appointments/components/client-appointments";
 import { getPayRules } from "@/features/pay/queries";
 import { specialPayLabel } from "@/lib/pay";
 import { getAppointmentDays, getBlockedDays, getCalendarScope, getLeadStats, getResultBreakdown } from "@/features/stats/queries";
 import CalendarTile from "@/features/stats/components/calendar-tile";
 import ConversionLines from "@/features/stats/components/conversion-lines";
 import ResultBreakdown from "@/features/stats/components/result-breakdown";
-import { addMonths, monthEnd, monthStart } from "@/lib/dates";
+import { addDays, addMonths, monthEnd, monthStart } from "@/lib/dates";
 import { pctLabel } from "@/lib/lead-stats";
 import { getCurrentUser } from "@/lib/server/session";
 import ProjectBestTimes from "@/features/best-times/components/project-best-times";
@@ -115,6 +117,11 @@ export default async function ProjectDetail({ params, searchParams }) {
     Promise.all([meP, todayP]).then(([me, today]) => (role(me).canManage ? getProjectBestTimes(pid, today).catch(() => null) : null)),
   ]);
   if (!p) notFound();
+  // Appointment Updates (Sean, Nov 2026: "sometimes admins need to update the status of the appointments for the
+  // client… a section for a project"): an appointment project's, as its client's people see them, for administrators.
+  const [apptUpdates, timeZone] = role(me).admin && p.type !== "DBDV"
+    ? await Promise.all([getClientAppointments({ from: addDays(today, -60), to: addDays(today, 60), projectId: pid }).catch(() => null), getBusinessTimeZone()])
+    : [null, null];
   // A client's people (Sean, Oct 2026): their own project (Row Level Security), without its description (our billing
   // notes), pay, Edit, its reps or the Assigned filter.
   const { admin, canManage, client } = role(me);
@@ -271,6 +278,21 @@ export default async function ProjectDetail({ params, searchParams }) {
           unassigned={overview.unassigned}
           namesLeft={overview.viableLeft}
         />}
+
+        {apptUpdates ? (
+          <Card id="appointment-updates" data-project-appt-updates>
+            <SectionHeader label="Appointment Updates" icon={ClipboardCheck}
+              action={<span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground">{apptUpdates.length} · 60 days either side of today</span>} />
+            <p className="border-b border-[var(--panel-border)] px-5 py-2 text-xs text-muted-foreground">
+              The client&apos;s list, as they see it: Update Status records how each appointment went for them.
+            </p>
+            {apptUpdates.length ? (
+              <div className="max-h-[36rem] overflow-y-auto">
+                <ClientAppointments rows={apptUpdates} carriers={carriers} today={today} timeZone={timeZone} back={`/projects/${p.id}#appointment-updates`} />
+              </div>
+            ) : <p className="p-8 text-center text-sm text-muted-foreground">No appointments in the 60 days either side of today.</p>}
+          </Card>
+        ) : null}
 
         <Card>
           <SectionHeader
