@@ -93,6 +93,7 @@
   --neon-blue: hsl(217 85% 55%);
   --neon-emerald: hsl(160 72% 36%);
   --neon-amber: hsl(38 92% 47%);
+  --neon-yellow: hsl(46 95% 45%);
   --neon-violet: hsl(263 70% 56%);
   --neon-magenta: hsl(295 72% 50%);
   --neon-rose: hsl(350 75% 50%);
@@ -142,6 +143,7 @@
   --neon-blue: hsl(217 91% 60%);
   --neon-emerald: hsl(160 84% 45%);
   --neon-amber: hsl(43 96% 56%);
+  --neon-yellow: hsl(48 96% 58%);
   --neon-violet: hsl(263 85% 65%);
   --neon-magenta: hsl(295 85% 62%);
   --neon-rose: hsl(350 85% 62%);
@@ -1469,6 +1471,7 @@ html[data-style="modern"] {
   --neon-blue: hsl(213 62% 50%);
   --neon-emerald: hsl(158 55% 38%);
   --neon-amber: hsl(36 85% 46%);
+  --neon-yellow: hsl(45 85% 44%);
   --neon-violet: hsl(276 45% 52%);
   --neon-magenta: hsl(290 45% 50%);
   --neon-rose: hsl(350 62% 52%);
@@ -1509,6 +1512,7 @@ html[data-style="modern"].dark {
   --neon-blue: hsl(212 80% 66%);
   --neon-emerald: hsl(156 55% 52%);
   --neon-amber: hsl(38 85% 60%);
+  --neon-yellow: hsl(48 85% 60%);
   --neon-violet: hsl(272 65% 74%);
   --neon-magenta: hsl(290 55% 68%);
   --neon-rose: hsl(350 75% 66%);
@@ -1613,6 +1617,7 @@ html[data-style][data-executive] {
   --neon-blue: hsl(224 50% 42%);
   --neon-emerald: hsl(152 38% 34%);
   --neon-amber: hsl(34 70% 40%);
+  --neon-yellow: hsl(45 75% 40%);
   --neon-violet: hsl(262 32% 46%);
   --neon-magenta: hsl(320 32% 44%);
   --neon-rose: hsl(354 50% 46%);
@@ -1652,6 +1657,7 @@ html[data-style][data-executive].dark {
   --neon-blue: hsl(224 70% 74%);
   --neon-emerald: hsl(152 38% 58%);
   --neon-amber: hsl(38 70% 62%);
+  --neon-yellow: hsl(48 85% 60%);
   --neon-violet: hsl(262 45% 74%);
   --neon-magenta: hsl(320 40% 70%);
   --neon-rose: hsl(354 60% 68%);

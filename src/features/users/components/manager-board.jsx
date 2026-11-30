@@ -22,10 +22,11 @@ const mdy = (iso) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10
 const dayLabel = (iso) => `${MONTHS[Number(iso.slice(5, 7)) - 1].slice(0, 3)} ${Number(iso.slice(8, 10))}`;
 
 const ACCENTS = ["var(--neon-emerald)", "var(--neon-amber)", "var(--neon-cyan)", "var(--neon-violet)", "var(--neon-rose)"];
+// Sean's colours (Nov 2026), as on the team's trend: leads green, appointments yellow, calls blue.
 const TREND = [
-  { key: "developed", label: "Leads developed", color: "var(--neon-cyan)" },
-  { key: "called", label: "Leads called", color: "var(--neon-violet)" },
-  { key: "appts", label: "Appointments", color: "var(--neon-amber)" },
+  { key: "developed", label: "Leads developed", color: "var(--neon-emerald)" },
+  { key: "called", label: "Leads called", color: "var(--neon-blue)" },
+  { key: "appts", label: "Appointments", color: "var(--neon-yellow)" },
   { key: "invalid", label: "Marked invalid", color: "var(--neon-rose)" },
 ];
 // The table's columns: figures of `metrics` by key.

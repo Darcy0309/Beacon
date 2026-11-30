@@ -101,13 +101,13 @@ export default async function AccountManagersPage({ searchParams }) {
   // Each figure: what it is, its colour, what its list holds (the card shows them all; a number opens its list).
   const metric = (key, label, color, hint, now = false, hours = false) => ({ key, label, color, hint, now, hours });
   const metrics = [
-    metric("appts", "Appointments set", "var(--neon-amber)", `Appointments set ${span}.`),
-    metric("developed", "Leads developed", "var(--neon-cyan)", `Leads developed (DB dev) ${span}.`),
-    metric("called", "Leads called", "var(--neon-violet)", `Leads at appointment setting called ${span}, each lead once.`),
+    metric("appts", "Appointments set", "var(--neon-yellow)", `Appointments set ${span}.`),
+    metric("developed", "Leads developed", "var(--neon-emerald)", `Leads developed (DB dev) ${span}.`),
+    metric("called", "Leads called", "var(--neon-blue)", `Leads at appointment setting called ${span}, each lead once.`),
     metric("invalidAppts", "Invalid appts", "var(--neon-rose)", `Appointments set that were marked invalid ${span}.`),
     metric("invalidLeads", "Invalid leads", "var(--neon-magenta)", `Leads developed that were marked invalid ${span}.`),
     metric("hours", "Hours worked", "var(--primary)", `Hours worked ${span}, as Pay & Hours counts them.`, false, true),
-    metric("held", "Leads held", "var(--neon-emerald)", "Leads at appointment setting assigned to them now.", true),
+    metric("held", "Leads held", "var(--neon-cyan)", "Leads at appointment setting assigned to them now.", true),
     metric("stale", `Not worked ${STALE_DAYS}+ days`, "hsl(20 90% 52%)", `Active projects of theirs they haven't called on in more than ${STALE_DAYS} days (or ever).`, true),
   ];
   const invalid = total("invalidAppts");
@@ -125,9 +125,10 @@ export default async function AccountManagersPage({ searchParams }) {
     values: { developed: period.series.developed[i], called: period.series.called[i], appts: period.series.appts[i] },
   }));
   const trend = [
+    // Sean's colours (Nov 2026): leads green, appointments yellow, calls blue.
     { key: "developed", label: "Leads", color: "var(--neon-emerald)" },
-    { key: "called", label: "Calls", color: "var(--neon-violet)" },
-    { key: "appts", label: "Appointments", color: "var(--neon-magenta)" },
+    { key: "called", label: "Calls", color: "var(--neon-blue)" },
+    { key: "appts", label: "Appointments", color: "var(--neon-yellow)" },
   ];
   // The address's other parameters (the card open, `m`, apart), for the date controls' links.
   const params = otherParams(sp, "m");
