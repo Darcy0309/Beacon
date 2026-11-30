@@ -25,7 +25,7 @@ const statusTone = { Active: "emerald", Paused: "amber", Draft: "slate", Complet
 
 export default async function ProjectsPage({ searchParams }) {
   // 100 to a page to begin with (Sean, Nov 2026): each client has a DB dev and an appointment project, so 10 showed only 5 clients.
-  const params = readListParams(await searchParams, ["status", "type", "client", "group", "rep"], { defaultPer: 100 });
+  const params = readListParams(await searchParams, ["status", "type", "client", "group", "rep", "state"], { defaultPer: 100 });
   // ?rep=<user id>: the projects of the clients that Sales Rep owns (Sean, Oct 2026); ?rep=all, everyone's.
   const allReps = params.filters.rep === "all";
   if (params.filters.rep && !/^[1-9]\d{0,17}$/.test(params.filters.rep)) delete params.filters.rep;
@@ -43,6 +43,8 @@ export default async function ProjectsPage({ searchParams }) {
     // A Sales Rep starts on their own clients' projects (Sean, Nov 2026); All is a pick away.
     params.filters.rep = String(me.id);
   }
+  // The active projects to begin with (Sean, Nov 2026), not all of them; All is a chip away.
+  if (!client && !params.filters.status) params.filters.status = "Active";
   // Administrators and account managers change a project's manager from the list (client, Nov 2026).
   const canManage = ["admin", "manager"].includes(me?.role);
   const [rows, stats, lookups, offices, clientGroups, reps, staff] = await Promise.all([
@@ -60,6 +62,8 @@ export default async function ProjectsPage({ searchParams }) {
   const statsOf = new Map(projects.map((p) => [p.id, p]));
   const groupOptions = [...new Map(Object.values(clientGroups).map((g) => [g.id, { value: String(g.id), label: g.name }])).values()].sort((a, b) => a.label.localeCompare(b.label));
   const options = { ...lookups, ...offices };
+  // The states the projects are in, A to Z, for the State filter (Sean, Nov 2026).
+  const stateOptions = [...new Set(rows.map((p) => p.state).filter(Boolean))].sort().map((s) => ({ value: s, label: s }));
 
   // Tiles describe every project (of the clients picked by Sales Rep, client or Agency Group); the table shows one page of them.
   const repName = params.filters.rep ? reps.find((r) => String(r.id) === params.filters.rep)?.name : null;
@@ -118,18 +122,19 @@ export default async function ProjectsPage({ searchParams }) {
             action={client ? null : <ProjectForm options={options} canFund={me?.role === "admin"} />}
           />
           <FilterTable
-            columns={["Project", "Client", "Type", "Leads", "To call", "Status", ...(client ? [] : ["Manager"]), { label: "Action", className: "text-right" }]}
+            columns={["Project", "Client", "State", "Type", "Leads", "To call", "Status", ...(client ? [] : ["Manager"]), { label: "Action", className: "text-right" }]}
             filters={[
               { key: "status", label: "Status", kind: "chips", options: options.projectStatuses.map((s) => ({ value: s.name, label: s.name })) },
               { key: "type", label: "Type", kind: "chips", options: options.projectTypes.map((t) => ({ value: t.code, label: t.code })) },
               ...(client ? [] : [{ key: "client", label: "Client", kind: "select", options: options.companies.map((c) => ({ value: c.name, label: c.name })) }]),
               ...(!client && groupOptions.length ? [{ key: "group", label: "Agency group", kind: "select", options: groupOptions }] : []),
               ...(client ? [] : [{ key: "rep", label: "Sales Rep", kind: "select", options: reps.map((r) => ({ value: String(r.id), label: r.name })) }]),
+              ...(stateOptions.length ? [{ key: "state", label: "State", kind: "select", options: stateOptions }] : []),
             ]}
             placeholder="Search projects…"
             empty="No projects yet."
             query={params.q}
-            // Status, Type and the search filter the list where it is; a Client, Agency group or Sales Rep goes to
+            // Status (Active to begin with), Type, State and the search filter the list where it is; a Client, Agency group or Sales Rep goes to
             // the address too, as the tiles above follow it.
             selected={params.filters}
             urlFacets={client ? [] : ["client", "group", "rep"]}
@@ -138,7 +143,7 @@ export default async function ProjectsPage({ searchParams }) {
             rows={rows.map((p) => ({
               id: p.id,
               search: [p.name, p.client, p.group, p.manager, p.salesRep].filter((v) => v && v !== "—").join(" "),
-              facets: { status: p.status, type: p.type, client: p.client, group: p.groupId ? String(p.groupId) : "", rep: p.salesRepId ? String(p.salesRepId) : "" },
+              facets: { status: p.status, type: p.type, state: p.state ?? "", client: p.client, group: p.groupId ? String(p.groupId) : "", rep: p.salesRepId ? String(p.salesRepId) : "" },
               node: (
                 <TableRow>
                   <TableCell>
@@ -154,6 +159,7 @@ export default async function ProjectsPage({ searchParams }) {
                     {p.client}
                     {p.group ? <span className="block text-xs text-muted-foreground" data-project-group>{p.group}</span> : null}
                   </TableCell>
+                  <TableCell className="text-muted-foreground" data-project-state>{p.state ?? "—"}</TableCell>
                   <TableCell><ToneBadge tone={typeTone[p.type] ?? "slate"}>{p.type}</ToneBadge></TableCell>
                   {/* An appointment project's leads; a DB dev project's, those it developed. */}
                   <TableCell className="font-semibold tabular-nums text-primary" data-project-leads>{(statsOf.get(p.id)?.leads ?? 0).toLocaleString()}</TableCell>
