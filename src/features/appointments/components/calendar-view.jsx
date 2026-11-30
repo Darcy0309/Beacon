@@ -9,7 +9,8 @@ import { reach } from "@/lib/reach";
 import Link from "@/components/shared/intent-link";
 import {
   CalendarRange, CalendarClock, ChevronLeft, ChevronRight, ArrowRight, Ban,
-  Phone, ArrowUpRight, User, MapPin, Mail, FolderKanban, Clock, MessageSquareText, PartyPopper, StickyNote, X } from "lucide-react";
+  Phone, ArrowUpRight, User, MapPin, Mail, FolderKanban, Clock, MessageSquareText, PartyPopper, Search, StickyNote, X } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import SectionHeader from "@/components/shared/section-header";
 import ToneBadge from "@/components/shared/tone-badge";
 import { Button } from "@/components/ui/button";
@@ -33,11 +34,11 @@ const OpenAppointment = createContext(() => {});
 /** The appointments a notification pointed at (?a=<id>,<id>…): highlighted wherever they show. */
 const FocusedAppointment = createContext([]);
 
-/** Is this one the visitor came to see? Highlighted; the first of them scrolled into view, once. */
-function useFocused(a) {
+/** Is this one the visitor came to see? Highlighted; the first of them scrolled into view, once. `on`: false where it is a second copy (the month's list). */
+function useFocused(a, on = true) {
   const ids = useContext(FocusedAppointment);
-  const focused = ids.includes(a.id);
-  const first = ids[0] === a.id;
+  const focused = on && ids.includes(a.id);
+  const first = on && ids[0] === a.id;
   const ref = useRef(null);
   useEffect(() => {
     if (first) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -666,6 +667,11 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
   }
 
   const toggle = (d) => setSelected((s) => (s === d ? null : d));
+  const byDate = useMemo(() => {
+    const out = {};
+    for (const a of rows ?? []) (out[dayOf(a)] ??= []).push(a);
+    return out;
+  }, [rows]);
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -677,7 +683,7 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
               <div key={d} className="pb-2 text-[0.62rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">{d}</div>
             ))}
             {cells.map((d, i) => {
-              if (d === null) return <div key={i} className="min-h-[4.25rem] rounded-lg border border-transparent" />;
+              if (d === null) return <div key={i} className="min-h-[4.25rem] rounded-lg border border-transparent sm:min-h-[5.5rem]" />;
               const n = byDay?.[d] ?? 0;
               const isToday = d === todayDay;
               const isSelected = d === selected;
@@ -697,7 +703,7 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
                   data-blocked={blocked || undefined}
                   data-holiday={holiday ? isoOf(d) : undefined}
                   className={cn(
-                    "group relative flex min-h-[4.25rem] flex-col rounded-lg border p-1.5 text-left transition-all duration-150",
+                    "group relative flex min-h-[4.25rem] min-w-0 flex-col rounded-lg border p-1.5 text-left transition-all duration-150 sm:min-h-[5.5rem]",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
                     !isToday && !isSelected && "border-[var(--panel-border)] hover:border-primary/50 hover:bg-primary/5",
                     isToday && !isSelected && "border-primary/60 bg-primary/10 shadow-[0_0_18px_-6px_var(--primary)]",
@@ -718,7 +724,20 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
                     <span className="mt-0.5 line-clamp-2 text-[0.58rem] font-semibold leading-tight" style={{ color: HOLIDAY_COLOR }}>{holidayLabel(holiday)}</span>
                   ) : null}
                   {n ? (
-                    <span className="mt-auto flex items-center justify-between">
+                    // The businesses booked that day, by name (Sean, Nov 2026: "where the green dot is, it lists the name
+                    // of the business"): the first two, then how many more; on a phone, the dots.
+                    <span className="mt-1 hidden min-w-0 flex-col gap-0.5 sm:flex" data-day-names>
+                      {(byDate[d] ?? []).slice(0, 2).map((a) => (
+                        <span key={a.id} className="flex min-w-0 items-center gap-1 text-[0.6rem] leading-tight" data-day-name={a.id}>
+                          <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: !a.confirmed && today && a.date >= today ? "var(--event-waiting)" : "var(--event-appt)" }} />
+                          <span className="truncate text-foreground/85">{a.co}</span>
+                        </span>
+                      ))}
+                      {n > 2 ? <span className="text-[0.58rem] font-semibold text-primary">+{n - 2} more</span> : null}
+                    </span>
+                  ) : null}
+                  {n ? (
+                    <span className="mt-auto flex items-center justify-between sm:hidden">
                       <span className="flex gap-0.5" data-day-dots>
                         {/* Up to three dots, those awaiting confirmation first, in the dashboard's colours. */}
                         {[...Array(kinds[d]?.waiting ?? 0).fill("waiting"), ...Array(kinds[d]?.appt ?? 0).fill("appt")].slice(0, 3).map((k, j) => (
@@ -807,7 +826,59 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
           )}
         </TipLayer>
       </Card>
+
+      <MonthList title={title} groups={groups} label={label} tips={tips} onDay={setSelected} />
     </div>
+  );
+}
+
+/**
+ * Every appointment of the month under the calendar, by day (Sean, Nov 2026: "below the calendar would be a list of
+ * the appointments for the given month, similar to our old system… you can click on it to open up the lead"), and a
+ * search for the business remembered. A row opens the appointment; Open lead goes straight to its lead.
+ */
+function MonthList({ title, groups, label, tips, onDay }) {
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const match = (a) => !words.length || words.every((w) => `${a.co ?? ""} ${a.detail ?? ""} ${a.project ?? ""}`.toLowerCase().includes(w));
+  const shown = groups.map(([d, list]) => [d, list.filter(match)]).filter(([, list]) => list.length);
+  const total = groups.reduce((n, [, list]) => n + list.length, 0);
+  const found = shown.reduce((n, [, list]) => n + list.length, 0);
+  return (
+    <Card className="lg:col-span-3" data-month-list>
+      <SectionHeader label={`All appointments · ${title}`} icon={CalendarRange}
+        action={<span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground" data-month-list-count>{words.length ? `${found} of ${total}` : `${total} total`}</span>} />
+      <div className="border-b border-[var(--panel-border)] px-4 py-3">
+        <div className="relative max-w-sm">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by business name…" aria-label="Search this month's appointments"
+            className="h-8 pl-8" data-month-search />
+        </div>
+      </div>
+      <TipLayer tips={tips} delay={250} className="grid grid-cols-1 gap-x-6 gap-y-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+        {shown.map(([d, list]) => (
+          <div key={d} className="min-w-0" data-month-day={d}>
+            <button type="button" onClick={() => onDay(d)} className="eyebrow mb-1 block transition-colors hover:text-primary">
+              {label(d)} <span className="ml-1 text-primary">{list.length}</span>
+            </button>
+            {list.map((a) => (
+              <div key={a.id} className="flex min-w-0 items-center gap-1">
+                <div className="min-w-0 flex-1"><ApptRow a={a} focus={false} /></div>
+                {a.leadId ? (
+                  <Link href={`/leads/${a.leadId}`} className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
+                    title={`Open ${a.co}'s lead`} aria-label={`Open ${a.co}'s lead`} data-month-lead={a.leadId}>
+                    <ArrowUpRight className="size-3.5" />
+                  </Link>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ))}
+        {shown.length === 0 ? (
+          <p className="col-span-full py-6 text-center text-sm text-muted-foreground">{total ? "No appointment this month matches." : "Nothing scheduled this month."}</p>
+        ) : null}
+      </TipLayer>
+    </Card>
   );
 }
 
@@ -861,9 +932,9 @@ function NoteRow({ n }) {
   );
 }
 
-function ApptRow({ a }) {
+function ApptRow({ a, focus = true }) {
   const open = useContext(OpenAppointment);
-  const [focused, ref] = useFocused(a);
+  const [focused, ref] = useFocused(a, focus);
   return (
     <button ref={ref} type="button" onClick={() => open(a)} data-list-row
       data-focused-appointment={focused || undefined}
