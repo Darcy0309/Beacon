@@ -1,6 +1,8 @@
 import Topbar from "@/components/layout/topbar";
 import CalendarView from "@/features/appointments/components/calendar-view";
-import { getCalendarMonth, getCalendarRange } from "@/features/appointments/queries";
+import { clientProjectIds, getCalendarMonth, getCalendarRange } from "@/features/appointments/queries";
+import { ownsClients } from "@/features/clients/queries";
+import { getSalesReps } from "@/features/users/queries";
 import { addDays, addMonths, formatIso, formatRange, isIsoDate, makeIso, monthEnd, monthGrid, monthStart, weekdayOf } from "@/lib/dates";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
 import Link from "@/components/shared/intent-link";
@@ -38,13 +40,24 @@ export default async function CalendarPage({ searchParams }) {
   const id = (v) => (/^[1-9]\d{0,17}$/.test(v ?? "") ? Number(v) : null);
   // Two rounds of queries, not one after another: which calendars (the scope asked for, the ones
   // they can open, who is asking), then everything shown on them at once.
-  const [scope, calendars, me] = await Promise.all([
+  const [scope, allCalendars, me] = await Promise.all([
     id(sp?.project) || id(sp?.client) ? getCalendarScope({ projectId: id(sp?.project), clientId: id(sp?.project) ? null : id(sp?.client) }) : null,
     getCalendarProjects(),
     getCurrentUser(),
   ]);
-  const only = scope ? (id(sp?.project) ? `project=${id(sp.project)}&` : `client=${id(sp.client)}&`) : "";
-  const projectIds = scope?.ids ?? null;
+  // A Sales Rep's clients (Sean, Nov 2026: "add a sales rep filter… default it to the admin/sales rep signed in";
+  // 20+ appointments a day across every client): ?rep=<user id>, ?rep=all for everyone's. Staff only; one starts on
+  // their own clients when they have any, as the Projects list does. A project or client chosen is shown whoever's.
+  const staff = me && me.role !== "client";
+  const [owns, reps] = staff ? await Promise.all([ownsClients(me.id), getSalesReps()]) : [false, []];
+  const repId = !staff || scope ? null : sp?.rep === "all" ? null : id(sp?.rep) ?? (owns && sp?.rep === undefined ? me.id : null);
+  const repProjects = repId ? await clientProjectIds({ repId }) : null;
+  // The rep picked is kept on every link (the one signed in, by default, needs none; All says so).
+  const repQ = !staff || scope ? "" : sp?.rep === "all" ? "rep=all&" : id(sp?.rep) ? `rep=${id(sp.rep)}&` : "";
+  const only = scope ? (id(sp?.project) ? `project=${id(sp.project)}&` : `client=${id(sp.client)}&`) : repQ;
+  const projectIds = scope?.ids ?? (repProjects ? (repProjects.length ? repProjects : [0]) : null);
+  // The project calendars to pick from: the rep's, when one is chosen.
+  const calendars = repProjects ? allCalendars.filter((c) => repProjects.includes(Number(c.value))) : allCalendars;
 
   const href = (v, date) => `/calendar?${only}view=${v}&d=${date}`;
 
@@ -112,8 +125,15 @@ export default async function CalendarPage({ searchParams }) {
       <Topbar title="Calendar" sub={`${title} · ${data.count} appointment${data.count === 1 ? "" : "s"}`} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
         {/* One line: whose calendar this is, its blocked time still to come, and blocking out more. */}
-        {calendars.length || scope ? (
+        {calendars.length || scope || staff ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[var(--panel-border)] surface-chip px-4 py-2.5" data-calendar-picker>
+            {staff && !scope ? (
+              // The one signed in starts on their own clients; All is "all", so it isn't taken for that default.
+              <ParamSelect name="rep" label="Sales Rep" placeholder={owns ? null : "Every Sales Rep"}
+                value={sp?.rep === "all" ? "all" : repId ? String(repId) : ""}
+                options={[...(owns ? [{ value: "all", label: "All Sales Reps" }] : []), ...reps.map((r) => ({ value: String(r.id), label: r.name }))]}
+                clears={["a"]} />
+            ) : null}
             {calendars.length ? (
               <ParamSelect name="project" label="Project calendar" placeholder="Every calendar" value={id(sp?.project) ? String(openId ?? "") : ""} options={calendars} clears={["client", "a"]} />
             ) : null}
