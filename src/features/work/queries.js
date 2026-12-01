@@ -69,6 +69,21 @@ export const getWorkProject = cache(async function getWorkProject(id) {
   return row ? toWorkProject(row, tz) : null;
 });
 
+/**
+ * What a project pays the people working it (Sean, Dec 2026: "let the managers know what that project pays out and what
+ * bonus opportunities are"): { lead, appointment, confirmation, specialGoal, specialRate }, or null when it can't be read.
+ */
+export async function getWorkProjectRates(id) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("projects")
+    .select("lead_rate, appointment_rate, confirmation_rate, special_goal, special_rate").eq("id", Number(id)).maybeSingle();
+  if (error || !data) return null;
+  return {
+    lead: Number(data.lead_rate ?? 0), appointment: Number(data.appointment_rate ?? 0), confirmation: Number(data.confirmation_rate ?? 0),
+    specialGoal: data.special_goal ?? null, specialRate: Number(data.special_rate ?? 0),
+  };
+}
+
 /** The projects the signed-in person is assigned to (project_assignments), as a set of ids. Cached per request. */
 export const getMyAssignedProjectIds = cache(async function getMyAssignedProjectIds() {
   const me = await getCurrentUser();

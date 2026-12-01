@@ -8,7 +8,8 @@ import FilterTable from "@/components/shared/filter-table";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { getWorkProject, getCallList, getCallListFilter, getCallListOptions, getFollowUps, getProjectReps } from "@/features/work/queries";
+import { getWorkProject, getWorkProjectRates, getCallList, getCallListFilter, getCallListOptions, getFollowUps, getProjectReps } from "@/features/work/queries";
+import { specialPayLabel, usd } from "@/lib/pay";
 import CallListFilters from "@/features/work/components/call-list-filters";
 import { criteriaCount } from "@/lib/call-list-filter";
 import { getCurrentUser } from "@/lib/server/session";
@@ -32,10 +33,15 @@ export default async function CallListPage({ params, searchParams }) {
   if (!/^[1-9]\d{0,17}$/.test(projectId)) notFound();
   const sp = await searchParams;
   const list = readListParams(sp);
-  const [me, project] = await Promise.all([getCurrentUser(), getWorkProject(projectId)]);
+  const [me, project, rates] = await Promise.all([getCurrentUser(), getWorkProject(projectId), getWorkProjectRates(projectId)]);
   if (!project) notFound();
 
   const admin = me?.role === "admin";
+  // "Pays $8.00 a lead · $30.00 an appointment · $5.00 confirmation pay · Special Pay …", when it pays anything.
+  const special = rates && ["DBDV", "APPT"].includes(project.type) ? specialPayLabel(rates.specialGoal, rates.specialRate, project.type) : null;
+  const paysLine = rates && (rates.lead || rates.appointment || rates.confirmation || special)
+    ? `Pays ${usd(rates.lead)} a lead · ${usd(rates.appointment)} an appointment · ${usd(rates.confirmation)} confirmation pay${special ? ` · Special Pay ${special}` : ""}`
+    : null;
   const canLookAtOthers = admin || me?.role === "manager";
   const repId = canLookAtOthers && /^\d+$/.test(sp?.rep ?? "") ? Number(sp.rep) : me?.id;
   const mine = repId === me?.id;
@@ -104,6 +110,10 @@ export default async function CallListPage({ params, searchParams }) {
               <p className="mt-1 text-sm text-muted-foreground">
                 {[project.client, project.state !== "—" ? project.state : null, project.timezone !== "—" ? project.timezone : null].filter(Boolean).join(" · ")}
               </p>
+              {/* What it pays, as an administrator's project page says (Sean, Dec 2026): the managers working it see it too. */}
+              {paysLine ? (
+                <p className="mt-2 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground" data-work-rates>{paysLine}</p>
+              ) : null}
             </div>
             <div className="flex items-center gap-6">
               <div className="text-right">
