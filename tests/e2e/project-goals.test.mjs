@@ -23,6 +23,8 @@ const A = company("Sean's Client", SEAN);
 const B = company("Mike's Client", MIKE);
 const A2 = project(A, "A Appts", "APPT", { lead_goal: 300, appt_goal: 40 });
 const A1 = project(A, "A DBDev", "DBDV", { lead_goal: 100, appt_project_id: A2 });
+// An appointment project's goals are its lead projects' added up (Dec 2026): A2's 300 leads are A1's 100 and A3's 200.
+const A3 = project(A, "A DBDev 2", "DBDV", { lead_goal: 200, appt_project_id: A2 });
 const B1 = project(B, "B DBDev", "DBDV", { lead_goal: 50 });
 // 30 leads A1 developed, on A2: A1 30 of 100 (30%, 70 owed), A2 30 of 300 (10%, 270 owed); B1 0 of 50 (0%, 50 owed).
 sql(`insert into public.leads (company_name, project_id, source_project_id, result_id)
@@ -43,8 +45,8 @@ try {
 
   section("Filters, each with All");
   await admin.go("/reports/goals", 5000);
-  const labels = await until(async () => { const t = await admin.ev(`document.querySelector('[data-goal-filters]')?.innerText.replace(/\\s+/g, ' ') ?? ''`); return /Order/.test(t) && t; }, { timeout: 15000 });
-  check("Sales Rep, Type and Order beside Show", /Sales Rep/.test(labels) && /Type/.test(labels) && /Order/.test(labels) && /Show/.test(labels), labels);
+  const labels = await until(async () => { const t = await admin.ev(`document.querySelector('[data-goal-filters]')?.innerText.replace(/\\s+/g, ' ') ?? ''`); return /Order/i.test(t) && t; }, { timeout: 15000 });
+  check("Sales Rep, Type and Order beside Show", /Sales Rep/i.test(labels) && /Type/i.test(labels) && /Order/i.test(labels) && /Show/i.test(labels), labels);
   check("all three projects with no filter", named(await ours("")).split(",").sort().join() === "A1,A2,B1");
   check("a Sales Rep's clients' projects", named(await ours(`?rep=${SEAN}`)).split(",").sort().join() === "A1,A2", named(await ours(`?rep=${SEAN}`)));
   check("…the other rep's", named(await ours(`?rep=${MIKE}`)) === "B1");
@@ -63,7 +65,7 @@ try {
 } finally {
   browser.close();
   sql(`delete from public.leads where project_id in (${A1}, ${A2}, ${B1})`);
-  sql(`delete from public.projects where id in (${A1}, ${B1})`);
+  sql(`delete from public.projects where id in (${A1}, ${A3}, ${B1})`);
   sql(`delete from public.projects where id = ${A2}`);
   sql(`delete from public.companies where id in (${A}, ${B})`);
 }

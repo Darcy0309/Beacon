@@ -72,6 +72,11 @@ export default function ProjectForm({ project, options, trigger, funding = null,
   const retyped = isEdit && typeId && String(record?.project_type_id ?? "") !== typeId;
   const newType = projectTypes.find((t) => String(t.id) === typeId);
   const apptProjects = projects.filter((p) => p.type === "APPT" && String(p.company_id ?? "") === companyId && p.id !== project?.id);
+  // An appointment project's goals are its lead projects' added up (Sean, Dec 2026), kept so by the database
+  // (migration 20270314): set on those, shown here.
+  const feeders = isEdit && !isDbdev ? projects.filter((p) => p.appt_project_id === project?.id) : [];
+  const totaled = feeders.length > 0;
+  const totaledHint = totaled ? `Added up from its lead project${feeders.length === 1 ? "" : "s"}: ${feeders.map((p) => p.name).join(", ")}. Change the goals there.` : null;
 
   // The goals (client, Nov 2026): leads and appointments a month filled in from the overall goal over the
   // project's dates (200 leads, 1/1 to 4/30: 50 a month), so the reports can say whether each month is on
@@ -169,7 +174,7 @@ export default function ProjectForm({ project, options, trigger, funding = null,
       {inRowMenu ? null : (
         <DialogTrigger asChild>
           {trigger ?? (
-            <Button size="sm">{isEdit ? <Pencil /> : <Plus />} {isEdit ? "Edit" : "New project"}</Button>
+            <Button size="sm" data-edit-project={isEdit ? "" : undefined}>{isEdit ? <Pencil /> : <Plus />} {isEdit ? "Edit" : "New project"}</Button>
           )}
         </DialogTrigger>
       )}
@@ -302,19 +307,19 @@ export default function ProjectForm({ project, options, trigger, funding = null,
             <Field label="Due date" error={fe("end_date")}>
               <DatePicker name="end_date" value={goals.end_date} onChange={(v) => setGoal("end_date", v ?? "")} invalid={invalid("end_date")} aria-label="Due date" presets={["nextMonth", "nextYear"]} />
             </Field>
-            <Field label="Leads per month" error={fe("lead_goal_month")} hint={filledHint("lead_goal", "lead_goal_month") ?? "The client's goal each month; filled in from the lead goal and the dates"}>
+            <Field label="Leads per month" error={fe("lead_goal_month")} hint={totaledHint ?? filledHint("lead_goal", "lead_goal_month") ?? "The client's goal each month; filled in from the lead goal and the dates"}>
               <Input name="lead_goal_month" type="number" inputMode="numeric" min="0" step="1" value={goals.lead_goal_month} onChange={(e) => typeMonthly("lead", "lead_goal_month", e.target.value)}
-                aria-invalid={invalid("lead_goal_month")} data-lead-goal-month />
+                aria-invalid={invalid("lead_goal_month")} readOnly={totaled} data-totaled={totaled || undefined} data-lead-goal-month />
             </Field>
-            <Field label="Appointments per month" error={fe("appt_goal_month")} hint={filledHint("appt_goal", "appt_goal_month") ?? "e.g. 5 a month is 60 a year; filled in from the appointment goal and the dates"}>
+            <Field label="Appointments per month" error={fe("appt_goal_month")} hint={totaled ? "Added up, as the leads are" : filledHint("appt_goal", "appt_goal_month") ?? "e.g. 5 a month is 60 a year; filled in from the appointment goal and the dates"}>
               <Input name="appt_goal_month" type="number" inputMode="numeric" min="0" step="1" value={goals.appt_goal_month} onChange={(e) => typeMonthly("appt", "appt_goal_month", e.target.value)}
-                aria-invalid={invalid("appt_goal_month")} data-appt-goal-month />
+                aria-invalid={invalid("appt_goal_month")} readOnly={totaled} data-totaled={totaled || undefined} data-appt-goal-month />
             </Field>
-            <Field label="Lead goal (total)" error={fe("lead_goal")} hint="Leave empty: per month × the project's months">
-              <Input name="lead_goal" type="number" inputMode="numeric" min="0" step="1" value={goals.lead_goal} onChange={(e) => setGoal("lead_goal", e.target.value)} aria-invalid={invalid("lead_goal")} data-lead-goal />
+            <Field label="Lead goal (total)" error={fe("lead_goal")} hint={totaled ? "Added up, as the leads are" : "Leave empty: per month × the project's months"}>
+              <Input name="lead_goal" type="number" inputMode="numeric" min="0" step="1" value={goals.lead_goal} onChange={(e) => setGoal("lead_goal", e.target.value)} aria-invalid={invalid("lead_goal")} readOnly={totaled} data-totaled={totaled || undefined} data-lead-goal />
             </Field>
-            <Field label="Appointment goal (total)" error={fe("appt_goal")} hint="Leave empty: per month × the project's months">
-              <Input name="appt_goal" type="number" inputMode="numeric" min="0" step="1" value={goals.appt_goal} onChange={(e) => setGoal("appt_goal", e.target.value)} aria-invalid={invalid("appt_goal")} data-appt-goal />
+            <Field label="Appointment goal (total)" error={fe("appt_goal")} hint={totaled ? "Added up, as the leads are" : "Leave empty: per month × the project's months"}>
+              <Input name="appt_goal" type="number" inputMode="numeric" min="0" step="1" value={goals.appt_goal} onChange={(e) => setGoal("appt_goal", e.target.value)} aria-invalid={invalid("appt_goal")} readOnly={totaled} data-totaled={totaled || undefined} data-appt-goal />
             </Field>
 
             {/* The Pipeline by Month's projected appointments (Sean, Nov 2026): this share of each month's leads. */}
