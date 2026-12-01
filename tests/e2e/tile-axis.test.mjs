@@ -36,7 +36,7 @@ try {
   const status = await labels(admin, "Active Campaigns");
   check("Active Campaigns: projects by status", status?.labels.includes("Active") && status.caption === "Projects by status", JSON.stringify(status));
   const leads = await labels(admin, "Leads Across Campaigns");
-  check("Leads Across Campaigns: the projects by name", leads?.labels.length >= 1 && leads.labels.length <= 8 && /^Leads by project/.test(leads.caption ?? ""), JSON.stringify(leads));
+  check("Leads Across Campaigns: the appointment projects by name", leads?.labels.length >= 1 && leads.labels.length <= 8 && /^Viable leads by appt project/.test(leads.caption ?? ""), JSON.stringify(leads));
 
   section("A manager's own tiles");
   const sean = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 1440, height: 1000 });

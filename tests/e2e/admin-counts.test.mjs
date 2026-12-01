@@ -41,9 +41,10 @@ try {
 
   section("Projects");
   await admin.go("/projects", 5000);
-  const leads = Number(sql("select count(*) from public.leads where stage = 'appt'"));
+  // The viable leads, still to work (Sean, Dec 2026): not every lead.
+  const leads = Number(sql("select count(*) from public.lead_classes c join public.leads l on l.id = c.id where c.stage = 'appt' and c.viable and l.deleted_at is null"));
   const pipeline = await until(() => tile("Leads Across Campaigns"));
-  check("Leads Across Campaigns counts the leads, in the pipeline", (pipeline ?? "").includes(leads.toLocaleString()) && /in the pipeline/i.test(pipeline ?? "") && !/on the book/i.test(pipeline ?? ""), `${pipeline} (${leads} leads)`);
+  check("Leads Across Campaigns counts the viable leads, still to work", (pipeline ?? "").includes(leads.toLocaleString()) && /viable, still to work/i.test(pipeline ?? "") && !/on the book/i.test(pipeline ?? ""), `${pipeline} (${leads} leads)`);
   check("…and the database development count reads as the tile's heading does", await admin.ev(`document.querySelector('[data-dbdev-count]')?.classList.contains('stat-label') ?? false`));
 
   // Oct 2026: the tiles follow the list's Sales Rep, as on the Clients page.
@@ -51,7 +52,7 @@ try {
   const mike = sql(`select concat_ws(' ', nullif(first_name, ''), nullif(last_name, '')) from public.users where id = ${MIKE}`);
   const mikes = `(select p.id from public.projects p join public.companies c on c.id = p.company_id where c.sales_rep_id = ${MIKE})`;
   const mikeProjects = Number(sql(`select count(*) from ${mikes} x`));
-  const mikeLeads = Number(sql(`select count(*) from public.lead_classes where stage = 'appt' and project_id in ${mikes}`));
+  const mikeLeads = Number(sql(`select count(*) from public.lead_classes where stage = 'appt' and viable and project_id in ${mikes} and id in (select id from public.leads where deleted_at is null)`));
   await admin.go(`/projects?rep=${MIKE}`, 5000);
   const campaigns = await until(async () => { const t = await tile("Active Campaigns"); return t?.includes(`${mike}'s clients`) && t; });
   check("with a Sales Rep picked, the tiles count that rep's clients' projects", Boolean(campaigns) && campaigns.includes(`${mikeProjects} total`), `${campaigns} (${mikeProjects})`);

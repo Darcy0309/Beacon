@@ -4,6 +4,7 @@ import "server-only";
 import { colorFor, fullName, shortDate, shortName, timeAgo } from "@/lib/format";
 import { inner, one, paged, readAll, runPaged, searchWords } from "@/lib/server/query-helpers";
 import { createClient } from "@/lib/supabase/server";
+import { fundingSchedule, readFunding } from "@/lib/funding";
 
 const projectSelect = ({ company = false, type = false, status = false } = {}) => `
   *,
@@ -123,14 +124,28 @@ export async function listAllProjects(filters = {}) {
 export async function getProjectStats(companies = null) {
   const supabase = await createClient();
   // `companies`: only these clients' projects (Oct 2026: the Sales Rep, client or Agency Group picked on the list).
-  let list = supabase.from("projects").select("id, name, amount_paid, type:project_types(code), status:project_statuses(name)");
+  let list = supabase.from("projects").select("id, name, amount_paid, bill_lead_rate, bill_appointment_rate, type:project_types(code), status:project_statuses(name)");
   if (companies) list = list.in("company_id", companies.length ? companies : [0]);
-  const [{ data, error }, stats] = await Promise.all([
+  const [{ data, error }, stats, funding] = await Promise.all([
     list,
     supabase.rpc("projects_lead_stats", companies ? { p_companies: companies } : {}),
+    // Program Funding, for those who see it (administrators, a client's Sales Rep): what each program is worth.
+    supabase.from("project_funding").select("project_id, plan, leads, appts, appts_included, setup_fee, list_fee, payments, first_leads"),
   ]);
   if (error) throw error;
   if (stats.error) throw stats.error;
+  const plans = new Map((funding.data ?? []).map((f) => [f.project_id, f]));
+  // A project's contract value (Sean, Dec 2026: "All this client paid was $1599 for 15 appts ($1200) and $399 setup… I
+  // removed it from the lead project… but it's still showing"): its Program Funding's total where it has a plan (the
+  // fees, and what it bought paid in advance or in installments), else the Contract value typed on its form.
+  const valueOf = (p) => {
+    const f = plans.get(p.id);
+    if (!f) return Number(p.amount_paid ?? 0);
+    return fundingSchedule(readFunding({
+      plan: f.plan, leads: f.leads, appts: f.appts, apptsIncluded: f.appts_included, setupFee: f.setup_fee, listFee: f.list_fee,
+      payments: f.payments, firstLeads: f.first_leads,
+    }), { lead: p.bill_lead_rate, appt: p.bill_appointment_rate }).total;
+  };
   const byId = new Map((stats.data ?? []).filter((r) => r.project_id != null).map((r) => [r.project_id, r]));
   const all = (stats.data ?? []).find((r) => r.project_id == null);
   const projects = (data ?? []).map((p) => {
@@ -143,7 +158,7 @@ export async function getProjectStats(companies = null) {
       status: one(p.status)?.name ?? "—",
       leads: Number(s?.leads ?? 0),
       toCall: Number((type === "DBDV" ? s?.names_left : s?.leads_active) ?? 0),
-      amount: Number(p.amount_paid ?? 0),
+      amount: valueOf(p),
     };
   });
   return { projects, total: { leads: Number(all?.leads ?? 0), active: Number(all?.leads_active ?? 0), namesLeft: Number(all?.names_left ?? 0) } };
