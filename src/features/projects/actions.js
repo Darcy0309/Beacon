@@ -3,7 +3,7 @@
 /** Projects. */
 
 import { revalidatePath } from "next/cache";
-import { check, deleteRow, fail, idFrom, logActivity, n, ok, onlySubmitted, s } from "@/lib/server/action-helpers";
+import { check, deleteRow, fail, idFrom, logActivity, n, ok, onlySubmitted, s, timedOut } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { carryInfoOnTie } from "@/features/project-info/server";
@@ -82,6 +82,7 @@ export async function deleteProject(formData) {
   if (formData.get("with_sent") === "1") {
     const supabase = await createClient();
     const { data: removed, error } = await supabase.rpc("remove_sent_names", { p_project: result.data.id });
+    if (timedOut(error)) return fail("The project is deleted, but taking off the names it sent on took too long. Restore it under Settings → Deleted, then delete it again with that box ticked.");
     if (error) return fail(`The project is deleted, but the names it sent on couldn't be taken off: ${error.message}`);
     await logActivity(supabase, "project.delete_sent", { entity: "project", entityId: result.data.id, detail: `${removed} name${removed === 1 ? "" : "s"} it sent on, taken off with it` });
     result.data.sent = removed;

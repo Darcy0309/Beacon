@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-01: 22 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-01: 23 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -2303,6 +2303,39 @@ begin
       continue;
     end if;
     execute replace(def, old_text, '');
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270313100000_long_deletes.sql
+-- ==============================================================================================================
+
+-- Time enough to delete a big project (Sean, Dec 2026: deleting a test project of ~9,700 names timed out, as sharing
+-- out 9,540 had: 20270311). Everything the app asks of the database as someone signed in stops after 8 seconds (the
+-- `authenticated` role's statement_timeout), and deleting a project, or a client, flags every name and appointment in
+-- it; restoring one brings them all back. These get two minutes of their own: the API (PostgREST) applies a
+-- function's statement_timeout to its call.
+--
+--   remove_record       a delete: a client, a project, a lead … with everything that goes with it
+--   remove_sent_names   with a project, the names it sent on to its appointment project
+--   restore_record      Settings → Deleted: Restore
+--
+-- Each only if it is there. Safe to run more than once.
+
+do $$
+declare
+  f text;
+begin
+  foreach f in array array[
+    'public.remove_record(text, bigint)',
+    'public.remove_sent_names(bigint)',
+    'public.restore_record(text, bigint)'
+  ] loop
+    if to_regprocedure(f) is not null then
+      execute format('alter function %s set statement_timeout = %L', f, '120s');
+    end if;
   end loop;
 end $$;
 

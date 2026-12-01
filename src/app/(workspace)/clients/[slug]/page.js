@@ -36,6 +36,8 @@ import { listClientRemovals } from "@/features/removals/queries";
 import RemovalList from "@/features/removals/components/removal-list";
 
 export const dynamic = "force-dynamic";
+// Deleting a client takes its projects' names with it: thousands, on a big list (Dec 2026).
+export const maxDuration = 300;
 
 const statusTone = { Active: "emerald", Paused: "amber", Draft: "slate", Completed: "sky" };
 

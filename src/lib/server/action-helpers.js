@@ -130,6 +130,13 @@ export async function logActivity(supabase, action, { entity, entityId, detail, 
   }
 }
 
+/**
+ * The database's time limit ran out ("canceling statement due to statement timeout"). A project's delete takes all its
+ * names with it (Sean, Dec 2026: ~9,700, timed out): the deletes have two minutes of their own (migration 20270313),
+ * and a run past even that is said plainly. Nothing of it went in: it is all one statement.
+ */
+export const timedOut = (error) => error?.code === "57014" || /statement timeout/i.test(String(error?.message ?? ""));
+
 // Row Level Security answers a delete it refuses with "0 rows", not an
 // error, so a delete must check that something actually went.
 export const NOT_DELETED = "Nothing was deleted — you may not have permission, or it was already removed.";
@@ -144,6 +151,7 @@ export const NOT_DELETED = "Nothing was deleted — you may not have permission,
  */
 export async function removeRecord(supabase, table, id) {
   const { data: gone, error } = await supabase.rpc("remove_record", { p_table: table, p_id: id });
+  if (timedOut(error)) return "Deleting this took too long, so nothing was deleted. Try again in a minute.";
   if (error) return String(error.message || error);
   return gone ? null : NOT_DELETED;
 }

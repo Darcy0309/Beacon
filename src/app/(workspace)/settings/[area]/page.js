@@ -33,6 +33,8 @@ import SettingsIcon from "@/features/settings/components/settings-icon";
 import { SETTINGS_AREAS, settingsArea } from "@/features/settings/areas";
 
 export const dynamic = "force-dynamic";
+// Restoring a deleted project or client brings back all its names: thousands, on a big list (Dec 2026).
+export const maxDuration = 300;
 
 /** Each area's cards, with only what they read. */
 const AREAS = {
