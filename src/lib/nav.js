@@ -2,8 +2,7 @@ import {
   LayoutDashboard, Target, CalendarDays, CalendarRange, Users, FolderKanban,
   UserCog, Building2, Combine, MessageSquareText, ClipboardCheck, Megaphone, FileText,
   Upload, BarChart3, BellRing, ShieldCheck, Settings, History, KeyRound, Database, Bell, PhoneCall, PhoneForwarded,
-  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Crown, Flame,
-} from "lucide-react";
+  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Crown, Flame, PiggyBank } from "lucide-react";
 
 export const ROLES = {
   admin: { label: "Administrator" },
@@ -124,6 +123,9 @@ export const navGroups = [
       // Every update clients make to their appointments, as they come in.
       // What Signature Select subscriptions bring in, by client and time (Sean, Nov 2026).
       { href: "/reports/select", label: "Signature Select", icon: Crown, roles: ["admin"] },
+      // What each client's programs are worth, what came in and is owed, what delivering them cost in pay, and the
+      // profit, by client, project and manager (Sean, Dec 2026).
+      { href: "/reports/profit", label: "Contracts & Profit", icon: PiggyBank, roles: ["admin"] },
       { href: "/reports/appointment-updates", label: "Appointment Updates", icon: ClipboardPen, roles: ["admin"] },
       { href: "/alerts", label: "Alert Engine", icon: BellRing, roles: ["admin"] },
     ],
