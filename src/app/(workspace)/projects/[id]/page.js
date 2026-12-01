@@ -48,7 +48,7 @@ import { getAppointmentDays, getBlockedDays, getCalendarScope, getLeadStats, get
 import CalendarTile from "@/features/stats/components/calendar-tile";
 import ConversionLines from "@/features/stats/components/conversion-lines";
 import ResultBreakdown from "@/features/stats/components/result-breakdown";
-import { addDays, addMonths, monthEnd, monthStart } from "@/lib/dates";
+import { MONTHS, addDays, addMonths, formatIso, monthEnd, monthStart } from "@/lib/dates";
 import { pctLabel } from "@/lib/lead-stats";
 import { getCurrentUser } from "@/lib/server/session";
 import ProjectBestTimes from "@/features/best-times/components/project-best-times";
@@ -140,6 +140,14 @@ export default async function ProjectDetail({ params, searchParams }) {
   const apptProject = raw.appt_project_id ? options.projects.find((x) => x.id === raw.appt_project_id) : null;
   const canOpenLists = admin || team.some((r) => r.id === me?.id);
   const byMonth = (key) => xdates.months.map((m) => m[key]);
+  // What the bars are (Sean, Dec 2026: "what do the bars on the graph represent? … no legend"): the names by the month
+  // of their X-date, January to December, said under the chart; each bar's tooltip leads with its month ("Jan-Leads 23").
+  // The calls, the last 14 days, each with its date ("Nov 18-Calls 3"). A tile is too narrow to name each bar under it.
+  const xdateBars = (what) => ({
+    seriesNames: MONTHS.map((m) => `${m.slice(0, 3)}-${what}`),
+    seriesCaption: "By X-date month, Jan to Dec",
+  });
+  const callDays = Array.from({ length: overview.calls14d.length }, (_, i) => addDays(today, i - overview.calls14d.length + 1));
 
   // Who works it is ours: a client's people are not told of reps.
   const waiting = client ? null : overview.unassigned ? `${overview.unassigned.toLocaleString()} waiting for a rep` : `across ${team.length} rep${team.length === 1 ? "" : "s"}`;
@@ -147,13 +155,13 @@ export default async function ProjectDetail({ params, searchParams }) {
     // DB dev only: an appointment project's names are leads, counted in the next tile.
     ...(dbdev ? [{ label: "Names Left to Call", value: s.namesLeft.toLocaleString(),
       note: [`of ${s.names.toLocaleString()} names`, overview.pending ? `${overview.pending.toLocaleString()} pending` : null, waiting].filter(Boolean).join(" · "),
-      icon: ListChecks, accent: "var(--neon-cyan)", series: byMonth("viable") }] : []),
+      icon: ListChecks, accent: "var(--neon-cyan)", series: byMonth("viable"), ...xdateBars("Names Left") }] : []),
     { label: "Leads", value: s.leads.toLocaleString(),
       note: `${s.leadsActive.toLocaleString()} active · ${s.leadsResolved.toLocaleString()} resolved${dbdev || !waiting ? "" : ` · ${waiting}`}`,
-      icon: Target, accent: "var(--neon-emerald)", series: byMonth("total") },
+      icon: Target, accent: "var(--neon-emerald)", series: byMonth("total"), ...xdateBars("Leads") },
     { label: "Appointments", value: s.appointments.toLocaleString(),
       note: `${s.invalid.toLocaleString()} invalid · ${overview.apptsMonth} this month${client ? "" : ` · ${overview.qaPending} in QA`}`,
-      icon: CalendarCheck, accent: "var(--neon-violet)", series: byMonth("appointment") },
+      icon: CalendarCheck, accent: "var(--neon-violet)", series: byMonth("appointment"), ...xdateBars("Appointments") },
     dbdev
       ? { label: "Conversions", value: pctLabel(s.leadRate), note: "of names became leads",
           icon: Percent, accent: "var(--neon-magenta)", children: <ConversionLines s={s} /> }
@@ -165,7 +173,9 @@ export default async function ProjectDetail({ params, searchParams }) {
             </div>
           ) },
     { label: "Calls This Month", value: overview.callsMonth.toLocaleString(), note: `${overview.callsToday} today · last ${overview.lastWorked.toLowerCase()}`,
-      icon: PhoneCall, accent: "var(--neon-amber)", series: overview.calls14d },
+      icon: PhoneCall, accent: "var(--neon-amber)", series: overview.calls14d,
+      seriesNames: callDays.map((d) => `${formatIso(d, "short")}-Calls`),
+      seriesCaption: "Calls a day, the last 14 days" },
   ];
 
   // Its goals for its dates: leads developed and appointments set, against what it has done (lead_stats()).

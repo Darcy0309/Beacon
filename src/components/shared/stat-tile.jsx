@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
  * small chart at the foot in the tile's accent hue, its figures up the left.
  * `seriesLabels` name the series' points along the chart's foot ("Mon", "9", "8a"; client, Nov
  * 2026), `seriesTitles` in full for its tooltips ("Mon, Nov 9"), and `seriesCaption` says under
- * it what the bars are when the labels can't ("Leads in each project"). The figure
+ * it what the bars are when the labels can't ("Leads in each project"). `seriesNames` name each bar's figure
+ * on its tooltip in place of the tile's label (Sean, Dec 2026: "Jan-Appointments 23"). The figure
  * counts up and the chart rises from zero as the tile appears.
  * Pass `trace` to add the animated streak that laps the border. `action`
  * shares the note's line (a period switch); `children` after it.
@@ -23,6 +24,7 @@ export default function StatTile({
   seriesLabels,
   seriesTitles,
   seriesCaption,
+  seriesNames,
   trace = false,
   action,
   children,
@@ -104,6 +106,7 @@ export default function StatTile({
             label: seriesLabels?.[i] ?? "",
             title: seriesTitles?.[i] ?? seriesLabels?.[i],
             values: { v: Number(v) || 0 },
+            names: seriesNames?.[i] ? { v: seriesNames[i] } : undefined,
           }))}
           caption={seriesCaption}
           height={seriesLabels?.length ? "h-24" : "h-20"}

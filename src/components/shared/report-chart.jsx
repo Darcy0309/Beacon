@@ -27,7 +27,8 @@ const useChartPick = () => useSyncExternalStore(watch, () => document.documentEl
  *
  *   id        names the chart (data-report-chart)
  *   points    [{ key, label, title?, values: { [series]: n }, href?: { [series]: url },
- *               segLabel?: { [series]: aria-label }, selected?: series, current?, faded?, attrs? }]
+ *               segLabel?: { [series]: aria-label }, names?: { [series]: its tooltip row's name here },
+ *               selected?: series, current?, faded?, attrs? }]
  *             attrs go on the point's column (data-month-column, role, aria-label…)
  *   series    [{ key, label, color }], bottom to top in a stack
  *   stacked   the series split each point's whole (stacked bars, a stacked area)
@@ -62,7 +63,7 @@ export default function ReportChart({
 
   const shownTips = tips ?? Object.fromEntries(points.map((p) => [p.key, {
     title: p.title ?? p.label,
-    rows: series.map((s) => ({ key: s.key, label: s.label, color: s.color, value: fmt(p.values[s.key]) })),
+    rows: series.map((s) => ({ key: s.key, label: p.names?.[s.key] ?? s.label, color: s.color, value: fmt(p.values[s.key]) })),
     total: stacked ? fmt(total(p)) : undefined,
   }]));
 
