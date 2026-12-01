@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-01: 23 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-01: 25 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -2337,6 +2337,273 @@ begin
       execute format('alter function %s set statement_timeout = %L', f, '120s');
     end if;
   end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270314100000_appt_goals_from_lead_projects.sql
+-- ==============================================================================================================
+
+-- An appointment project's goals, the total of its lead projects' (Sean, Dec 2026: "4 lead projects that promote to 1
+-- appt project… each of the lead projects had their own lead goal. I like to keep the overall lead & appt goal for the
+-- appt project reflecting the total goals for the lead projects that are promoting to it… Can you setup the system to
+-- where an appt project's lead and appt goals update automatically"). Kept so by the database, so the project's page,
+-- Project Goals and the Match report all read the same figures, as they do now.
+--
+--   An appointment project that lead projects promote to (appt_project_id; deleted ones don't count) has, for leads
+--   and for appointments, when any of them has that goal:
+--     the goal (total)   the sum of theirs: each one's total, or else its monthly goal × its months (as the app counts
+--                        them: start to due date, else 12)
+--     the goal a month   the sum of theirs: each one's monthly goal, or else its total over its months (rounded up)
+--   A kind none of them has a goal for is left as set on the appointment project itself.
+--   Totaled again whenever one of them is added, moved to another appointment project, deleted or restored, or its
+--   goals or dates change; and an edit to the appointment project's own goals is put back to the total.
+--
+-- Safe to run more than once.
+
+-- A goal's months, as goalFromMonthly() counts them (src/lib/project-goals.js).
+create or replace function public.goal_months(p_start date, p_end date)
+returns integer
+language sql immutable as $$
+  select case when p_start is not null and p_end is not null and p_end >= p_start
+              then greatest(1, round((p_end - p_start + 1) / (365.25 / 12))::int)
+              else 12 end;
+$$;
+
+/** The lead projects' goals for an appointment project, summed: { lead_goal, lead_goal_month, appt_goal, appt_goal_month, feeders }. */
+create or replace function public.appt_goal_totals(p_appt bigint)
+returns table (feeders integer, lead_goal integer, lead_goal_month integer, appt_goal integer, appt_goal_month integer)
+language sql stable security definer set search_path = public as $$
+  with f as (
+    select p.lead_goal, p.lead_goal_month, p.appt_goal, p.appt_goal_month,
+           public.goal_months(p.start_date, p.end_date) as months,
+           (p.start_date is not null and p.end_date is not null and p.end_date >= p.start_date) as dated
+      from public.projects p
+     where p.appt_project_id = p_appt and p.id <> p_appt and p.deleted_at is null
+  ), e as (
+    select case when lead_goal > 0 then lead_goal when lead_goal_month > 0 then lead_goal_month * months end as lt,
+           case when lead_goal_month > 0 then lead_goal_month when lead_goal > 0 and dated then ceil(lead_goal::numeric / months)::int end as lm,
+           case when appt_goal > 0 then appt_goal when appt_goal_month > 0 then appt_goal_month * months end as at,
+           case when appt_goal_month > 0 then appt_goal_month when appt_goal > 0 and dated then ceil(appt_goal::numeric / months)::int end as am
+      from f
+  )
+  select count(*)::int, sum(lt)::int, sum(lm)::int, sum(at)::int, sum(am)::int from e;
+$$;
+revoke execute on function public.appt_goal_totals(bigint) from public, anon;
+grant execute on function public.appt_goal_totals(bigint) to authenticated;
+
+-- On the appointment project itself: its goals put to the totals, whenever it is saved.
+create or replace function public.tg_projects_appt_goals()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  t record;
+begin
+  select * into t from public.appt_goal_totals(new.id);
+  if t.feeders = 0 then
+    return new;
+  end if;
+  if t.lead_goal is not null or t.lead_goal_month is not null then
+    new.lead_goal := t.lead_goal;
+    new.lead_goal_month := t.lead_goal_month;
+  end if;
+  if t.appt_goal is not null or t.appt_goal_month is not null then
+    new.appt_goal := t.appt_goal;
+    new.appt_goal_month := t.appt_goal_month;
+  end if;
+  return new;
+end $$;
+revoke execute on function public.tg_projects_appt_goals() from public, anon, authenticated;
+
+drop trigger if exists projects_appt_goals on public.projects;
+-- No loop: an appointment project promotes to none, so its own save totals nothing further.
+create trigger projects_appt_goals before update on public.projects
+  for each row execute function public.tg_projects_appt_goals();
+
+-- On a lead project: the appointment project it promotes to (and the one it did) totaled again.
+create or replace function public.tg_projects_feed_goals()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.projects p set updated_at = p.updated_at
+   where p.id in (case when tg_op <> 'INSERT' then old.appt_project_id end, case when tg_op <> 'DELETE' then new.appt_project_id end)
+     and p.id <> coalesce(case when tg_op <> 'DELETE' then new.id end, old.id);
+  return null;
+end $$;
+revoke execute on function public.tg_projects_feed_goals() from public, anon, authenticated;
+
+drop trigger if exists projects_feed_goals_ins on public.projects;
+create trigger projects_feed_goals_ins after insert on public.projects
+  for each row when (new.appt_project_id is not null) execute function public.tg_projects_feed_goals();
+drop trigger if exists projects_feed_goals_upd on public.projects;
+create trigger projects_feed_goals_upd after update on public.projects
+  for each row when (
+    (old.appt_project_id is not null or new.appt_project_id is not null) and (
+      old.appt_project_id is distinct from new.appt_project_id or old.deleted_at is distinct from new.deleted_at
+      or old.lead_goal is distinct from new.lead_goal or old.lead_goal_month is distinct from new.lead_goal_month
+      or old.appt_goal is distinct from new.appt_goal or old.appt_goal_month is distinct from new.appt_goal_month
+      or old.start_date is distinct from new.start_date or old.end_date is distinct from new.end_date))
+  execute function public.tg_projects_feed_goals();
+drop trigger if exists projects_feed_goals_del on public.projects;
+create trigger projects_feed_goals_del after delete on public.projects
+  for each row when (old.appt_project_id is not null) execute function public.tg_projects_feed_goals();
+
+-- The appointment projects there are now, totaled.
+update public.projects p set updated_at = p.updated_at
+ where exists (select 1 from public.projects f where f.appt_project_id = p.id and f.id <> p.id and f.deleted_at is null);
+
+-- Which project promotes to which, for the project form (it says an appointment project's goals are totaled).
+do $$
+declare
+  def text;
+begin
+  select pg_get_functiondef('public.get_lookups'::regproc) into def;
+  if position('''appt_project_id'', p.appt_project_id' in def) > 0 then
+    return;
+  end if;
+  if position('''type'', t.code)' in def) = 0 then
+    raise warning 'appt goals: get_lookups() does not list projects as expected; the project form will not say the goals are totaled';
+    return;
+  end if;
+  execute replace(def, '''type'', t.code)', '''type'', t.code, ''appt_project_id'', p.appt_project_id)');
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270315100000_clear_project_list.sql
+-- ==============================================================================================================
+
+-- Clear a lead project's list, keeping the project (Sean, Dec 2026: "the option to delete/extract a list from a current
+-- project… I would have to recreate the project to reload a revised and/or new list… That way, all of the original
+-- project info/goals/pay structure, etc would be in place and just need to import the new list"). An administrator's.
+--
+--   clear_list_counts(project)            what a clear would take: the names still to call, and those called and
+--                                         closed out (a result that ends them)
+--   clear_project_list(project, closed)   the names still to call taken off the project (and, with `closed`, those
+--                                         closed out too), as a delete is: hidden, not erased. Never its leads
+--                                         developed or appointments (in their own right, or sent on to the
+--                                         appointment project); calls made and pay earned stay as they are.
+--   list_clears                           each clear, for Settings › Deleted records: restored as one
+--                                         (restore_list_clear()), every name it took back on the project.
+--
+-- Safe to run more than once.
+
+create table if not exists public.list_clears (
+  id          bigint generated always as identity primary key,
+  project_id  bigint not null references public.projects(id) on delete cascade,
+  cleared_by  bigint,
+  cleared_at  timestamptz not null default now(),
+  names       integer not null default 0,
+  with_closed boolean not null default false
+);
+create index if not exists list_clears_project on public.list_clears (project_id);
+-- Read and written only through the functions below.
+alter table public.list_clears enable row level security;
+revoke all on public.list_clears from anon, authenticated;
+
+/** What clearing a project's list would take: { still_to_call, closed_out }. Administrators. */
+create or replace function public.clear_list_counts(p_project_id bigint)
+returns table (still_to_call integer, closed_out integer)
+language sql stable security definer set search_path = public set statement_timeout = '120s' as $$
+  select (count(*) filter (where r.viable))::int, (count(*) filter (where not r.viable))::int
+    from public.leads l join public.call_results r on r.id = l.result_id
+   where public.is_admin() and l.project_id = p_project_id and l.deleted_at is null and l.stage = 'dbdev';
+$$;
+revoke execute on function public.clear_list_counts(bigint) from public, anon;
+grant execute on function public.clear_list_counts(bigint) to authenticated;
+
+/** Clear a project's list: { id, names }. Administrators; two minutes, for a big list. */
+create or replace function public.clear_project_list(p_project_id bigint, p_with_closed boolean default false)
+returns jsonb
+language plpgsql security definer set search_path = public set statement_timeout = '120s' as $$
+declare
+  v_me    bigint := public.app_user_id();
+  v_id    bigint;
+  v_via   text;
+  v_n     integer;
+begin
+  if not (public.is_admin() and public.mfa_satisfied()) then
+    raise exception 'Only an administrator can clear a project''s list' using errcode = '42501';
+  end if;
+  perform 1 from public.projects where id = p_project_id and deleted_at is null for update;
+  if not found then
+    raise exception 'That project no longer exists' using errcode = 'P0002';
+  end if;
+
+  insert into public.list_clears (project_id, cleared_by, with_closed) values (p_project_id, v_me, coalesce(p_with_closed, false))
+  returning id into v_id;
+  v_via := 'list_clears:' || v_id;
+
+  update public.appointments a set deleted_at = now(), deleted_by = v_me, deleted_via = v_via
+   where a.deleted_at is null
+     and a.lead_id in (select l.id from public.leads l join public.call_results r on r.id = l.result_id
+                        where l.project_id = p_project_id and l.deleted_at is null and l.stage = 'dbdev'
+                          and (r.viable or p_with_closed));
+  update public.leads l set deleted_at = now(), deleted_by = v_me, deleted_via = v_via
+    from public.call_results r
+   where r.id = l.result_id and l.project_id = p_project_id and l.deleted_at is null and l.stage = 'dbdev'
+     and (r.viable or p_with_closed);
+  get diagnostics v_n = row_count;
+
+  if v_n = 0 then
+    delete from public.list_clears where id = v_id;
+    return jsonb_build_object('id', null, 'names', 0);
+  end if;
+  update public.list_clears set names = v_n where id = v_id;
+  return jsonb_build_object('id', v_id, 'names', v_n);
+end $$;
+revoke execute on function public.clear_project_list(bigint, boolean) from public, anon;
+grant execute on function public.clear_project_list(bigint, boolean) to authenticated;
+
+/** Bring a cleared list back: every name it took (and their appointments). False when nothing was left to restore. */
+create or replace function public.restore_list_clear(p_id bigint)
+returns boolean
+language plpgsql security definer set search_path = public set statement_timeout = '120s' as $$
+declare
+  v_via  text := 'list_clears:' || p_id;
+  v_held text;
+  v_n    integer;
+begin
+  if not public.is_admin() then
+    raise exception 'Only an administrator can restore a deleted record' using errcode = '42501';
+  end if;
+  select p.name into v_held from public.list_clears c join public.projects p on p.id = c.project_id
+   where c.id = p_id and p.deleted_at is not null;
+  if v_held is not null then
+    raise exception 'Its project, %, is deleted. Restore the project first.', v_held using errcode = '23503';
+  end if;
+  update public.leads set deleted_at = null, deleted_by = null, deleted_via = null where deleted_via = v_via;
+  get diagnostics v_n = row_count;
+  update public.appointments set deleted_at = null, deleted_by = null, deleted_via = null where deleted_via = v_via;
+  return v_n > 0;
+end $$;
+revoke execute on function public.restore_list_clear(bigint) from public, anon;
+grant execute on function public.restore_list_clear(bigint) to authenticated;
+
+-- Settings › Deleted records lists each clear not yet restored, as one, its names counted with it.
+do $$
+declare
+  def text;
+  anchor text := E'     where u.deleted_at is not null and u.deleted_via is null\n  )';
+begin
+  select pg_get_functiondef('public.deleted_records'::regproc) into def;
+  if position('list_clears' in def) > 0 then
+    return;
+  end if;
+  if position(anchor in def) = 0 then
+    raise warning 'clear list: deleted_records() is not as expected; a cleared list will not show under Deleted records';
+    return;
+  end if;
+  execute replace(def, anchor, E'     where u.deleted_at is not null and u.deleted_via is null\n'
+    || E'    union all\n'
+    || E'    select ''list_clears'', c.id, ''List cleared: '' || p.name,\n'
+    || E'           case when c.with_closed then ''Names still to call and those closed out'' else ''Names still to call'' end,\n'
+    || E'           c.cleared_at, c.cleared_by\n'
+    || E'      from public.list_clears c join public.projects p on p.id = c.project_id\n'
+    || E'     where exists (select 1 from public.leads l where l.deleted_via = ''list_clears:'' || c.id)\n'
+    || E'  )');
 end $$;
 
 notify pgrst, 'reload schema';

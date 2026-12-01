@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 export const KIND_LABEL = {
   companies: "Client", projects: "Project", leads: "Lead", appointments: "Appointment",
   agencies: "Insurance company", documents: "Document", bulletin_board: "Bulletin post", users: "User",
+  list_clears: "Cleared list",
 };
 
 /**

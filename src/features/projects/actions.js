@@ -91,6 +91,36 @@ export async function deleteProject(formData) {
   return result;
 }
 
+/**
+ * Clearing a lead project's list, the project kept (Sean, Dec 2026: "delete/extract a list from a current project…
+ * all of the original project info/goals/pay structure, etc would be in place and just need to import the new list").
+ * What it would take: { stillToCall, closedOut }. Administrators.
+ */
+export async function clearListCounts(projectId) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("clear_list_counts", { p_project_id: Number(projectId) });
+  if (error) return fail(error);
+  const r = data?.[0] ?? {};
+  return ok({ stillToCall: Number(r.still_to_call ?? 0), closedOut: Number(r.closed_out ?? 0) });
+}
+
+/** Clear it: the names still to call, and with `with_closed` those closed out too. Its leads and appointments stay. */
+export async function clearProjectList(formData) {
+  const id = idFrom(formData, "project_id");
+  if (!id) return fail("Missing project.");
+  const withClosed = formData.get("with_closed") === "1";
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("clear_project_list", { p_project_id: id, p_with_closed: withClosed });
+  if (timedOut(error)) return fail("Clearing the list took too long, so nothing was cleared. Try again in a minute.");
+  if (error) return fail(error);
+  const names = Number(data?.names ?? 0);
+  if (names) await logActivity(supabase, "project.clear_list", { entity: "project", entityId: id, detail: `${names} name${names === 1 ? "" : "s"} cleared${withClosed ? ", closed out too" : ""}` });
+  revalidatePath(`/projects/${id}`);
+  revalidatePath("/projects");
+  revalidatePath("/work", "layout");
+  return ok({ names });
+}
+
 /** "12 names moved" — what a re-share did, for the toast. */
 /**
  * A database error said plainly. Sharing out a big project's names can run past the database's time limit (Sean,
