@@ -19,6 +19,8 @@ import { getAssignableStaff, getSalesReps } from "@/features/users/queries";
 import ProjectManagerCell from "@/features/projects/components/project-manager-cell";
 
 export const dynamic = "force-dynamic";
+// Its actions share a project's names out, which on a big list takes a while (Sean, Nov 2026: 9,540 names).
+export const maxDuration = 300;
 
 const typeTone = { DBDV: "cyan", APPT: "violet" };
 const statusTone = { Active: "emerald", Paused: "amber", Draft: "slate", Completed: "sky" };

@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-11-30: 20 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-11-30: 21 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -2237,6 +2237,43 @@ end $$;
 
 revoke execute on function public.set_project_reps(bigint, bigint[], bigint[]) from public, anon;
 grant execute on function public.set_project_reps(bigint, bigint[], bigint[]) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270311100000_long_share_out.sql
+-- ==============================================================================================================
+
+-- Time enough to share out a big project's names (Sean, Nov 2026: putting two reps on a project of 9,540 names failed
+-- with "canceling statement due to statement timeout"; a smaller one was fine). Everything the app asks of the
+-- database as someone signed in stops after 8 seconds (the `authenticated` role's statement_timeout), and sharing
+-- out rewrites every name a rep gains or loses: thousands of rows on a big list. These, the ones that share names
+-- out, get two minutes of their own: the API (PostgREST) applies a function's statement_timeout to its call.
+--
+--   set_project_reps / set_project_rep / set_project_manager   reps on or off a project, then shared out
+--   distribute_project_names                                   Share names evenly
+--   move_names / change_results / renew_project                names moved, results changed, a project renewed
+--
+-- Each only if it is there (set_project_reps: 20270310). Safe to run more than once.
+
+do $$
+declare
+  f text;
+begin
+  foreach f in array array[
+    'public.set_project_reps(bigint, bigint[], bigint[])',
+    'public.set_project_rep(bigint, bigint, boolean)',
+    'public.set_project_manager(bigint, bigint)',
+    'public.distribute_project_names(bigint)',
+    'public.move_names(bigint[], bigint, bigint)',
+    'public.change_results(bigint[], bigint)',
+    'public.renew_project(bigint, text, integer, integer, date, date, bigint[], text, bigint[], boolean)'
+  ] loop
+    if to_regprocedure(f) is not null then
+      execute format('alter function %s set statement_timeout = %L', f, '120s');
+    end if;
+  end loop;
+end $$;
 
 notify pgrst, 'reload schema';
 

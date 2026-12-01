@@ -91,11 +91,26 @@ export async function deleteProject(formData) {
 }
 
 /** "12 names moved" — what a re-share did, for the toast. */
+/**
+ * A database error said plainly. Sharing out a big project's names can run past the database's time limit (Sean,
+ * Nov 2026: 9,540 names, "canceling statement due to statement timeout"); said so, rather than in its own words.
+ */
+function shareError(error) {
+  if (error?.code === "57014" || /statement timeout/i.test(String(error?.message ?? ""))) {
+    return "Sharing out this project's names took too long. Nothing was changed: try again in a minute.";
+  }
+  return error;
+}
+
 function sharedOut(result) {
   if (!result?.reps) return "Nobody is on this project now, so its names wait unassigned.";
-  const moved = Number(result.moved ?? 0);
+  // Names handed out from those nobody held count too (Nov 2026: 9,540 shared between two said "Already even"):
+  // what each rep gained, from the holdings before and after, or the names taken back, whichever is more.
+  const before = result.before ?? {};
+  const given = Object.entries(result.after ?? {}).reduce((n, [uid, held]) => n + Math.max(0, Number(held) - Number(before[uid] ?? 0)), 0);
+  const moved = Math.max(Number(result.moved ?? 0), given);
   const each = Math.floor(Number(result.names ?? 0) / result.reps);
-  return `${moved ? `${moved} name${moved === 1 ? "" : "s"} moved` : "Already even"} · about ${each} each across ${result.reps} rep${result.reps === 1 ? "" : "s"}`;
+  return `${moved ? `${moved.toLocaleString("en-US")} name${moved === 1 ? "" : "s"} moved` : "Already even"} · about ${each.toLocaleString("en-US")} each across ${result.reps} rep${result.reps === 1 ? "" : "s"}`;
 }
 
 /**
@@ -110,7 +125,7 @@ export async function setProjectRep(formData) {
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("set_project_rep", { p_project_id: projectId, p_user_id: userId, p_on: on });
-  if (error) return fail(error);
+  if (error) return fail(shareError(error));
 
   await logActivity(supabase, on ? "project.rep_add" : "project.rep_remove", {
     entity: "project", entityId: projectId, detail: `user ${userId} · ${data?.moved ?? 0} names moved`,
@@ -144,7 +159,7 @@ export async function setProjectReps(formData) {
       if (error) break;
     }
   }
-  if (error) return fail(error);
+  if (error) return fail(shareError(error));
 
   await logActivity(supabase, "project.reps", {
     entity: "project", entityId: projectId,
@@ -162,7 +177,7 @@ export async function redistributeProject(formData) {
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("distribute_project_names", { p_project_id: projectId });
-  if (error) return fail(error);
+  if (error) return fail(shareError(error));
 
   await logActivity(supabase, "project.redistribute", { entity: "project", entityId: projectId, detail: `${data?.moved ?? 0} names moved` });
   revalidatePath(`/projects/${projectId}`);
