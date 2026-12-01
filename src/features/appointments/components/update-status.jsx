@@ -6,9 +6,10 @@ import { toast } from "sonner";
 import { ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, Select, formHelpers } from "@/components/ui/field";
+import { Field, formHelpers } from "@/components/ui/field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import StampedTextarea from "@/components/shared/stamped-textarea";
+import SuggestInput from "@/components/shared/suggest-input";
 import { updateAppointmentStatus } from "@/features/appointments/actions";
 import { PICKABLE_STATUSES, SOLD_LINES, SYSTEM_STATUSES, money, parseAmount } from "@/lib/appointment-updates";
 import { formatIso } from "@/lib/dates";
@@ -21,10 +22,10 @@ const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: n
  * says it. One status from the nine; then a note (stamped with the day and
  * their name, as the managers' notes are), and with Valid-Quoting the
  * potential premium, with Sold Account each policy line's premium and the
- * carrier it was placed with (the total is what was written).
+ * carrier it was placed with if they know it (the total is what was written).
  *
  *   appt      a row of getClientAppointments() / getLeadAppointments()
- *   carriers  the carrier names to pick from
+ *   carriers  the carrier names suggested (any other can be typed)
  */
 export default function UpdateStatus({ appt, carriers, open: openProp, onOpenChange, trigger = true }) {
   const router = useRouter();
@@ -105,17 +106,15 @@ export default function UpdateStatus({ appt, carriers, open: openProp, onOpenCha
 
             {status === "sold" ? (
               <div data-sold-lines>
-                <div className="mb-2 text-xs font-medium text-muted-foreground">Premium on each policy line sold, and the carrier it was placed with</div>
+                <div className="mb-2 text-xs font-medium text-muted-foreground">Premium on each policy line sold, and the carrier it was placed with if you know it (optional)</div>
                 <div className="space-y-2">
                   {SOLD_LINES.map(([key, label]) => (
                     <div key={key} className="grid grid-cols-[8rem_minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-2" data-sold-line={key}>
                       <span className="text-sm">{label}</span>
                       <Input inputMode="decimal" placeholder="Premium" value={boxes[key]?.premium ?? ""} onChange={(e) => setBox(key, "premium", e.target.value)}
                         aria-label={`${label} premium`} data-line-premium={key} />
-                      <Select value={boxes[key]?.carrier ?? ""} onChange={(e) => setBox(key, "carrier", e.target.value)} aria-label={`${label} carrier placed with`} data-line-carrier={key}>
-                        <option value="">Carrier placed with…</option>
-                        {carriers.map((c) => <option key={c} value={c}>{c}</option>)}
-                      </Select>
+                      <SuggestInput value={boxes[key]?.carrier ?? ""} onChange={(v) => setBox(key, "carrier", v)} options={carriers ?? []} placeholder="Carrier (optional)"
+                        unlisted="Not on the carrier list: kept as typed." aria-label={`${label} carrier placed with`} data-line-carrier={key} />
                     </div>
                   ))}
                 </div>

@@ -82,6 +82,7 @@ export default function SuggestInput({
         aria-activedescendant={showing ? `${listId}-${active}` : undefined}
         aria-invalid={invalid}
         aria-describedby={rest["aria-describedby"]}
+        {...Object.fromEntries(Object.entries(rest).filter(([k]) => k.startsWith("data-")))}
       />
       {showing ? (
         <ul id={listId} role="listbox" className="mt-1 max-h-48 overflow-y-auto rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md">

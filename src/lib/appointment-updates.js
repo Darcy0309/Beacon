@@ -57,8 +57,9 @@ export function soldLines(boxes) {
     const premium = parseAmount(boxes?.[key]?.premium);
     if (premium === null || premium === 0) continue;
     if (Number.isNaN(premium)) return { error: `${label}: enter the premium as an amount` };
-    const carrier = String(boxes?.[key]?.carrier ?? "").trim();
-    if (!carrier) return { error: `${label}: choose the carrier it was placed with` };
+    // The carrier when they know it (Sean, Dec 2026: "Not all of our clients will put in the carrier… there could be
+    // situations where the carrier isn't listed on our master list"): never required, and any name typed is kept.
+    const carrier = String(boxes?.[key]?.carrier ?? "").trim().slice(0, 120) || null;
     lines.push({ line: key, premium, carrier });
   }
   if (!lines.length) return { error: "Enter the premium on at least one policy line" };

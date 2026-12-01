@@ -97,7 +97,7 @@ export default async function AppointmentUpdates({ searchParams }) {
                         {u.total != null ? (
                           <>
                             <strong>{money(u.total)}</strong>
-                            {(u.lines ?? []).map((l) => <div key={l.line} className="whitespace-nowrap text-xs text-muted-foreground">{lineLabel(l.line)} {money(l.premium)} · {l.carrier}</div>)}
+                            {(u.lines ?? []).map((l) => <div key={l.line} className="whitespace-nowrap text-xs text-muted-foreground">{lineLabel(l.line)} {money(l.premium)}{l.carrier ? ` · ${l.carrier}` : ""}</div>)}
                           </>
                         ) : u.potential != null ? <span>{money(u.potential)} <span className="text-xs text-muted-foreground">potential</span></span> : "—"}
                       </TableCell>

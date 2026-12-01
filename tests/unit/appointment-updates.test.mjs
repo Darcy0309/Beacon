@@ -12,7 +12,9 @@ assert.equal(money(12500), "$12,500");
 assert.equal(money(12500.5), "$12,500.50");
 
 assert.deepEqual(soldLines({}), { error: "Enter the premium on at least one policy line" });
-assert.deepEqual(soldLines({ auto: { premium: "4,000", carrier: "" } }), { error: "Auto: choose the carrier it was placed with" });
+// The carrier is optional (Sean, Dec 2026), and any name is kept, listed or not.
+assert.deepEqual(soldLines({ auto: { premium: "4,000", carrier: "" } }), { lines: [{ line: "auto", premium: 4000, carrier: null }], total: 4000 });
+assert.deepEqual(soldLines({ auto: { premium: "4,000", carrier: "  Smalltown Mutual " } }).lines[0].carrier, "Smalltown Mutual");
 assert.deepEqual(soldLines({ eo: { premium: "abc", carrier: "Hartford" } }), { error: "E&O: enter the premium as an amount" });
 assert.deepEqual(soldLines({ liability: { premium: "10000", carrier: "Travelers" }, auto: { premium: "2,500.25", carrier: "Progressive" }, health: { premium: "", carrier: "" } }),
   { lines: [{ line: "liability", premium: 10000, carrier: "Travelers" }, { line: "auto", premium: 2500.25, carrier: "Progressive" }], total: 12500.25 });

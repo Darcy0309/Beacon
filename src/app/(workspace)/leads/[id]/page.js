@@ -880,7 +880,7 @@ export default async function LeadSheet({ params, searchParams }) {
                                   {u.total != null ? (
                                     <>
                                       <strong>{money(u.total)}</strong> written
-                                      {(u.lines ?? []).map((l) => <div key={l.line} className="text-xs text-muted-foreground">{lineLabel(l.line)} {money(l.premium)} · {l.carrier}</div>)}
+                                      {(u.lines ?? []).map((l) => <div key={l.line} className="text-xs text-muted-foreground">{lineLabel(l.line)} {money(l.premium)}{l.carrier ? ` · ${l.carrier}` : ""}</div>)}
                                     </>
                                   ) : u.potential != null ? <>{money(u.potential)} potential</> : "—"}
                                 </td>

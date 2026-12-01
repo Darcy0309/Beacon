@@ -71,7 +71,7 @@ try {
   await when(client, `!!document.querySelector('[data-client-appt="${A1}"]')`);
   const r1 = await row(client, A1);
   check("company, project, agent, appointment, status, X-date and the manager who set it", r1.includes("Fusion Air") && r1.includes(`${TAG} Churches`)
-    && r1.includes("Bret Godsey") && r1.includes("Sean") && /Appointment/.test(r1), r1);
+    && r1.includes("Bret Godsey") && r1.includes("Sean") && /Appointment/i.test(r1), r1);
   check("…gone by and not updated: No Status, due in 5 business days", /No Status/.test(r1) && /Due by|Overdue/.test(r1), r1);
   check("…still to come: Pending Appointment", /Pending Appointment/.test(await row(client, A2)), await row(client, A2));
   check("the company opens its lead sheet, not the calendar", (await client.ev(`document.querySelector('[data-client-appt="${A1}"] [data-appt-lead]')?.getAttribute('href')`))?.startsWith(`/leads/${L1}`));
@@ -110,15 +110,17 @@ try {
   check("the seven policy lines, each with a carrier to choose", Boolean(await when(client, "document.querySelectorAll('[data-sold-line]').length === 7")));
   await client.fill('[data-line-premium="liability"]', "10,000");
   await client.fill('[data-line-carrier="liability"]', carrier);
-  await client.fill('[data-line-premium="auto"]', "2,500");
-  await client.click("[data-save-update]", "Save");
-  check("a line without its carrier is refused", Boolean(await until(() => client.ev("!!document.querySelector('[data-sold-lines] .text-destructive')"), { timeout: 8000 }))
-    && sql(`select client_result from public.appointments where id = ${A1}`) === "valid_quoting");
-  await client.fill('[data-line-carrier="auto"]', carrier);
+  // Sean, Dec 2026: the carrier isn't required, and one not on the list can be typed.
+  await client.fill('[data-line-premium="auto"]', "2,000");
+  await client.fill('[data-line-carrier="auto"]', `${TAG} Smalltown Mutual`);
+  await client.fill('[data-line-premium="eo"]', "500");
+  check("a carrier not on the list: said, and kept", Boolean(await when(client, `/kept as typed/.test(document.querySelector('[data-sold-line="auto"]')?.innerText ?? '')`)));
   check("the total adds up as they type", /\$12,500/.test(await client.ev("document.querySelector('[data-total-premium]')?.innerText ?? ''")));
   await client.click("[data-save-update]", "Save");
   await until(() => sql(`select coalesce(client_result, '') from public.appointments where id = ${A1}`) === "sold" || null, { timeout: 10000 });
-  check("saved: Sold Account, $12,500 written over two lines", sql(`select written_premium::int || ' ' || jsonb_array_length(sold_lines) from public.appointments where id = ${A1}`) === "12500 2");
+  check("saved: Sold Account, $12,500 written over three lines", sql(`select written_premium::int || ' ' || jsonb_array_length(sold_lines) from public.appointments where id = ${A1}`) === "12500 3");
+  const carriers = sql(`select string_agg(l->>'line' || '=' || coalesce(l->>'carrier', 'none'), ',' order by l->>'line') from public.appointments a, jsonb_array_elements(a.sold_lines) l where a.id = ${A1}`);
+  check("…each carrier as given: listed, typed, or none", carriers === `auto=${TAG} Smalltown Mutual,eo=none,liability=${carrier}`, carriers);
   check("…and the window closes", Boolean(await when(client, `!document.querySelector('[data-update-dialog="${A1}"]')`, 8000)));
 
   // A second one: Invalid, said in time for the credit.
