@@ -1,4 +1,7 @@
 import Link from "@/components/shared/intent-link";
+import DateRangePicker from "@/components/shared/date-range-picker";
+import { otherParams } from "@/features/dashboard/views";
+import { cn } from "@/lib/utils";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Target, CalendarCheck, ListChecks, PhoneCall, CalendarSearch, ArrowRight, Percent, Download, ClipboardCheck, ClipboardList, Copy, Pencil, Send, TrendingUp } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
@@ -49,7 +52,7 @@ import CalendarTile from "@/features/stats/components/calendar-tile";
 import ClearList from "@/features/projects/components/clear-list";
 import ConversionLines from "@/features/stats/components/conversion-lines";
 import ResultBreakdown from "@/features/stats/components/result-breakdown";
-import { MONTHS, addDays, addMonths, formatIso, monthEnd, monthStart } from "@/lib/dates";
+import { MONTHS, addDays, addMonths, formatIso, formatRange, isIsoDate, monthEnd, monthStart } from "@/lib/dates";
 import { pctLabel } from "@/lib/lead-stats";
 import { getCurrentUser } from "@/lib/server/session";
 import ProjectBestTimes from "@/features/best-times/components/project-best-times";
@@ -122,8 +125,14 @@ export default async function ProjectDetail({ params, searchParams }) {
   if (!p) notFound();
   // Appointment Updates (Sean, Nov 2026: "sometimes admins need to update the status of the appointments for the
   // client… a section for a project"): an appointment project's, as its client's people see them, for administrators.
+  // Appointment Updates' days (Sean, Dec 2026: "pull up this list by date range to go further back… and/or 'all'"):
+  // 60 days either side of today to begin with; a range (?af=&at=), or all of them (?aa=all).
+  const apptAll = sp?.aa === "all";
+  const apptRange = !apptAll && isIsoDate(sp?.af) && isIsoDate(sp?.at) && sp.af <= sp.at ? { from: sp.af, to: sp.at } : null;
+  const apptSpan = apptAll ? { from: "2000-01-01", to: "2100-01-01" } : apptRange ?? { from: addDays(today, -60), to: addDays(today, 60) };
+  const apptSpanLabel = apptAll ? "all of them" : apptRange ? formatRange(apptRange.from, apptRange.to) : "60 days either side of today";
   const [apptUpdates, timeZone] = role(me).admin && p.type !== "DBDV"
-    ? await Promise.all([getClientAppointments({ from: addDays(today, -60), to: addDays(today, 60), projectId: pid }).catch(() => null), getBusinessTimeZone()])
+    ? await Promise.all([getClientAppointments({ ...apptSpan, projectId: pid }).catch(() => null), getBusinessTimeZone()])
     : [null, null];
   // A client's people (Sean, Oct 2026): their own project (Row Level Security), without its description (our billing
   // notes), pay, Edit, its reps or the Assigned filter.
@@ -297,7 +306,8 @@ export default async function ProjectDetail({ params, searchParams }) {
         {apptUpdates ? (
           <Card id="appointment-updates" data-project-appt-updates>
             <SectionHeader label="Appointment Updates" icon={ClipboardCheck}
-              action={<span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground">{apptUpdates.length} · 60 days either side of today</span>} />
+              action={<span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground" data-appt-updates-span>{apptUpdates.length} · {apptSpanLabel}</span>} />
+            <ApptUpdatesSpan base={`/projects/${p.id}`} params={otherParams(sp, "af", "at", "aa")} range={apptRange} all={apptAll} />
             <p className="border-b border-[var(--panel-border)] px-5 py-2 text-xs text-muted-foreground">
               The client&apos;s list, as they see it: Update Status records how each appointment went for them.
             </p>
@@ -305,7 +315,7 @@ export default async function ProjectDetail({ params, searchParams }) {
               <div className="max-h-[36rem] overflow-y-auto">
                 <ClientAppointments rows={apptUpdates} carriers={carriers} today={today} timeZone={timeZone} back={`/projects/${p.id}#appointment-updates`} />
               </div>
-            ) : <p className="p-8 text-center text-sm text-muted-foreground">No appointments in the 60 days either side of today.</p>}
+            ) : <p className="p-8 text-center text-sm text-muted-foreground">No appointments {apptAll ? "on this project yet" : apptRange ? `from ${apptSpanLabel}` : "in the 60 days either side of today"}.</p>}
           </Card>
         ) : null}
 
@@ -430,5 +440,25 @@ export default async function ProjectDetail({ params, searchParams }) {
         ) : null}
       </div>
     </>
+  );
+}
+
+/**
+ * Appointment Updates' days (Sean, Dec 2026): 60 days either side of today (the start), a range picked, or all of
+ * them; kept in the address with the page's other choices, back at the section.
+ */
+function ApptUpdatesSpan({ base, params, range, all }) {
+  const href = (extra) => `${base}?${new URLSearchParams({ ...params, ...extra })}#appointment-updates`.replace("?#", "#");
+  const pill = (on) => cn("rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+    on ? "border-primary bg-primary/12 text-primary" : "border-[var(--panel-border)] text-muted-foreground hover:bg-muted");
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-[var(--panel-border)] px-5 py-2" data-appt-updates-range>
+      <Link href={href({})} className={pill(!range && !all)} data-appt-span="default">60 days either side</Link>
+      <form method="get" action={`${base}#appointment-updates`} className="inline-flex">
+        {Object.entries(params).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+        <DateRangePicker fromName="af" toName="at" defaultFrom={range?.from} defaultTo={range?.to} maxDays={3660} active={Boolean(range)} />
+      </form>
+      <Link href={href({ aa: "all" })} className={pill(all)} data-appt-span="all">All</Link>
+    </div>
   );
 }

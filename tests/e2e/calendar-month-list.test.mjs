@@ -26,6 +26,10 @@ const DEPOT = lead("Water Depot");
 for (const [l, time] of [[GLASS, "10:00 AM"], [DEPOT, "1:00 PM"]]) {
   sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time) values (${l}, ${SEAN}, ${APPT}, ${lit(today)}, ${lit(time)})`);
 }
+// One long past, beyond the 60 days the Appointment Updates start on.
+const OLD = lead("Harbor Bakery");
+const oldDay = sql(`select (${lit(today)}::date - 100)::text`);
+sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time) values (${OLD}, ${SEAN}, ${APPT}, ${lit(oldDay)}, '9:00 AM')`);
 
 const browser = await launchBrowser();
 try {
@@ -54,13 +58,23 @@ try {
   await admin.go(`/projects/${APPT}`, 6000);
   const rows = await until(() => admin.ev(`(() => { const r = [...document.querySelectorAll('[data-project-appt-updates] [data-client-appt]')]; return r.length ? r.map((x) => x.innerText.replace(/\\s+/g, ' ')) : null; })()`));
   check("the project's appointments, as the client sees them", Boolean(rows) && rows.length === 2 && rows.some((r) => r.includes("Compass Glass")), JSON.stringify(rows));
-  check("…Update Status on each", await admin.ev(`[...document.querySelectorAll('[data-project-appt-updates] [data-client-appt]')].every((r) => [...r.querySelectorAll('button')].some((b) => /Update status/i.test(b.textContent)))`));
+  const span = () => admin.ev(`document.querySelector('[data-appt-updates-span]')?.innerText ?? ''`);
+  const harbor = () => admin.ev(`[...document.querySelectorAll('[data-project-appt-updates] [data-client-appt]')].some((r) => r.innerText.includes('Harbor Bakery'))`);
+  check("…60 days either side to begin with: not the one 100 days back", /60 days either side/i.test(await span()) && !(await harbor()), await span());
+  check("…a date range to pick, and All", await admin.ev(`!!document.querySelector('[data-appt-updates-range] form [aria-haspopup], [data-appt-updates-range] form button') && !!document.querySelector('[data-appt-span="all"]')`));
+  check("Update Status on each", await admin.ev(`[...document.querySelectorAll('[data-project-appt-updates] [data-client-appt]')].every((r) => [...r.querySelectorAll('button')].some((b) => /Update status/i.test(b.textContent)))`));
+  await admin.go(`/projects/${APPT}?af=${oldDay}&at=${today}#appointment-updates`, 6000);
+  check("a range back far enough: that one too", Boolean(await until(() => harbor())) && !/60 days/.test(await span()), await span());
+  await admin.click('[data-appt-span="all"]');
+  check("All: every one of them", Boolean(await until(async () => /all of them/i.test(await span()) && (await harbor()) && /^3\b/.test(await span()))), await span());
+  await admin.click('[data-appt-span="default"]');
+  check("…and back to 60 days either side", Boolean(await until(async () => /60 days either side of today/i.test(await span()) && !(await harbor()))), await span());
 } finally {
   browser.close();
   sql(`delete from public.notifications where body like ${lit(`%${TAG}%`)} or title like ${lit(`%${TAG}%`)}`);
-  sql(`delete from public.appointment_updates where lead_id in (${GLASS}, ${DEPOT})`);
+  sql(`delete from public.appointment_updates where lead_id in (${GLASS}, ${DEPOT}, ${OLD})`);
   sql(`delete from public.appointments where project_id = ${APPT}`);
-  sql(`delete from public.leads where id in (${GLASS}, ${DEPOT})`);
+  sql(`delete from public.leads where id in (${GLASS}, ${DEPOT}, ${OLD})`);
   sql(`delete from public.projects where id = ${APPT}`);
   sql(`delete from public.companies where id = ${company}`);
 }
