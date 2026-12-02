@@ -6,11 +6,12 @@
  *   contract    a paid-in-advance or installment plan's whole program (Program Funding): its leads, its appointments
  *               (where the plan takes them), its fees. A monthly plan has none fixed: it is billed for what we produce.
  *   received    payments marked paid in the range
- *   owed        as of the range's last day: what was billed by then and is not paid, and on a fixed plan what of the
- *               program is still to be paid
+ *   owed        as of the range's last day: what was billed by then and is not paid, and a fixed plan's payments still
+ *               to come; a payment removed (a stopped program) is owed by nobody, as the project's page has it
  *   delivered   the leads and appointments delivered in the range (not invalid), at the project's billing rates
  *   fees        setup and list fees, counted when the payment carrying them falls due (else the project's start), in
- *               the range; the client's Signature Select subscription charged in the range, on the client
+ *               the range, and unless old work is asked for not those due over a month before the project was put in
+ *               Lighthouse (`loaded`): the old system's; the client's Signature Select subscription charged in the range, on the client
  *   pay         production (pay earned on the project) and hourly & bonus (the rest of a manager's pay, shared by the
  *               calls they made on each project: profit_pay())
  *   profit      on delivered: delivered + fees + subscription - pay; on received: received + subscription - pay
@@ -33,12 +34,14 @@ export function planOf(f) {
 
 /**
  * One project's figures.
- *   project    { id, name, start, leadRate, apptRate, funding (project_funding row or null) }
- *   payments   its project_payments: { amount, fees, due, paidDay (the business day it was marked paid), removed }
+ *   project    { id, name, start, loaded (the day it was put in), leadRate, apptRate, funding (project_funding row or
+ *              null), hidden (its funding is another Sales Rep's to see: no money in, and so no profit, is given) }
+ *   payments   its project_payments: { kind, amount, fees, due, paidDay (the business day it was marked paid), removed }
+ *   old        the old system's work and fees counted too
  *   delivered  { leads, appts } in the range
  *   pay        { production, other, minutes, calls } in the range
  */
-export function projectProfit({ project, payments = [], delivered = { leads: 0, appts: 0 }, pay = {}, from, to }) {
+export function projectProfit({ project, payments = [], delivered = { leads: 0, appts: 0 }, pay = {}, from, to, old = false }) {
   const plan = planOf(project.funding);
   const fixed = plan && plan.plan !== "monthly";
   const schedule = plan ? fundingSchedule(plan, { lead: project.leadRate, appt: project.apptRate }) : null;
@@ -46,14 +49,14 @@ export function projectProfit({ project, payments = [], delivered = { leads: 0, 
 
   const contract = fixed ? { leads: schedule.leadAmount, appts: schedule.apptAmount, fees: schedule.fees, total: schedule.total } : null;
   const received = dollars(live.filter((p) => inRange(p.paidDay, from, to)).reduce((n, p) => n + cents(p.amount), 0));
-  const billedBy = live.filter((p) => p.due && p.due <= to).reduce((n, p) => n + cents(p.amount), 0);
+  const billedBy = live.filter((p) => p.kind === "installment" || (p.due && p.due <= to)).reduce((n, p) => n + cents(p.amount), 0);
   const paidBy = live.filter((p) => p.paidDay && p.paidDay <= to).reduce((n, p) => n + cents(p.amount), 0);
-  // Owed: billed and unpaid; on a fixed plan, the whole program still unpaid (what is not yet billed too).
-  const owed = dollars(Math.max(0, fixed ? cents(contract.total) - paidBy : billedBy - paidBy));
+  const owed = dollars(Math.max(0, billedBy - paidBy));
 
   // The fees: on the payment that carries them, when it falls due; without one, on the project's start.
   const feeDay = live.filter((p) => cents(p.fees) > 0).map((p) => p.due).filter(Boolean).sort()[0] ?? project.start ?? null;
-  const feesIn = plan && inRange(feeDay, from, to);
+  const monthBefore = project.loaded ? new Date(Date.parse(`${project.loaded}T00:00:00Z`) - 31 * 86400000).toISOString().slice(0, 10) : null;
+  const feesIn = plan && inRange(feeDay, from, to) && (old || !monthBefore || feeDay >= monthBefore);
   const setup = feesIn ? plan.setupFee : 0;
   const list = feesIn ? plan.listFee : 0;
 
@@ -65,17 +68,21 @@ export function projectProfit({ project, payments = [], delivered = { leads: 0, 
   const payTotal = dollars(cents(production) + cents(other));
   const earned = dollars(cents(deliveredValue) + cents(setup) + cents(list));
   return {
-    id: project.id, name: project.name, start: project.start ?? null, plan: plan?.plan ?? null,
+    id: project.id, name: project.name, start: project.start ?? null, plan: plan?.plan ?? null, hidden: Boolean(project.hidden),
     contract, received, owed, leads, appts, deliveredValue, setup, list,
     production, other, pay: payTotal, minutes: Number(pay.minutes) || 0, calls: Number(pay.calls) || 0,
-    profitDelivered: dollars(cents(earned) - cents(payTotal)),
-    profitReceived: dollars(cents(received) - cents(payTotal)),
-    margin: earned > 0 ? Math.round(((earned - payTotal) / earned) * 1000) / 10 : null,
+    profitDelivered: project.hidden ? null : dollars(cents(earned) - cents(payTotal)),
+    profitReceived: project.hidden ? null : dollars(cents(received) - cents(payTotal)),
+    margin: !project.hidden && earned > 0 ? Math.round(((earned - payTotal) / earned) * 1000) / 10 : null,
   };
 }
 
-/** Figures added up (a client's projects, or all): money in cents, so they add to the cent. */
-export function addUp(rows, extra = {}) {
+/**
+ * Figures added up (a client's projects, or all): money in cents, so they add to the cent. Those whose funding is hidden are left out
+ * whole, pay and work too: half of their figures would make the profit wrong.
+ */
+export function addUp(all, extra = {}) {
+  const rows = all.filter((r) => !r.hidden);
   const sum = (k) => dollars(rows.reduce((n, r) => n + cents(r[k]), 0));
   const subscription = dollars(cents(extra.subscription));
   const unassigned = dollars(cents(extra.unassigned));

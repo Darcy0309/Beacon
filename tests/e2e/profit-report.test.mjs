@@ -28,6 +28,16 @@ const APPT = Number(sql(`insert into public.appointments (lead_id, user_id, proj
 sql(`insert into public.call_records (lead_id, project_id, user_id, call_date) values (${LEAD}, ${P}, ${SEAN}, now() - interval '1 day')`);
 sql(`insert into public.pay_events (user_id, project_id, lead_id, appointment_id, kind, amount) values (${SEAN}, ${P}, ${LEAD}, ${APPT}, 'appointment', 30)`);
 
+// Another, set in the old system and brought in with the list.
+const OLD = Number(sql(`insert into public.leads (company_name, project_id, stage, import_date) values (${lit(`${TAG} Old Business`)}, ${P}, 'appt', now()) returning id`));
+sql(`insert into public.appointments (lead_id, user_id, project_id, set_project_id, appt_date, appt_create_date) values (${OLD}, ${SEAN}, ${P}, ${P}, ${lit(today)}, now() - interval '3 days')`);
+const ADMIN = Number(sql("select id from public.users where email = 'admin@beacon.test'"));
+// Another Sales Rep's client, whose funding the administrator (one themselves, with the client below) can't see.
+const MINE = Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} Mine`)}, ${ADMIN}) returning id`));
+const MP = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Mine Appts`)}, ${MINE}, ${typeId("APPT")}, 1) returning id`));
+const THEIRS = Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} Theirs`)}, ${SEAN}) returning id`));
+const TP = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Theirs Appts`)}, ${THEIRS}, ${typeId("APPT")}, 1) returning id`));
+
 const browser = await launchBrowser();
 try {
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1600, height: 1100 });
@@ -45,7 +55,28 @@ try {
   const person = await row(`[data-profit-person="${SEAN}"]`);
   check("the manager: their pay, their appointment, its cost", /Sean/.test(person ?? "") && /\$30/.test(person ?? ""), person);
 
+  section("The old system's work: left out, unless asked for");
+  await admin.go(`/reports/profit?client=${company}&old=1`, 8000);
+  check("counted: two appointments", /\$160 0 leads · 2 appts/.test((await until(() => row(`[data-profit-project="${P}"]`))) ?? ""), await row(`[data-profit-project="${P}"]`));
+
+  section("Starts on the signed-in Sales Rep's clients; All a pick away");
+  await admin.go("/reports/profit", 8000);
+  check("theirs, not another's", Boolean(await until(() => row(`[data-profit-project="${MP}"]`))) && !(await row(`[data-profit-project="${TP}"]`)));
+  await admin.go("/reports/profit?rep=all", 8000);
+  const other = await until(() => row(`[data-profit-project="${TP}"]`));
+  check("All: another Sales Rep's too, its funding said to be theirs", /Another Sales Rep's/.test(other ?? "") && Boolean(await row("[data-profit-hidden]")), other);
+
+  section("Found by typing, the headings locked");
+  await admin.fill("[data-profit-search]", `${TAG} theirs`);
+  check("that client alone", Boolean(await until(async () => (await admin.ev(`[...document.querySelectorAll('[data-profit-client]')].map((r) => r.dataset.profitClient).join()`)) === String(THEIRS))));
+  await admin.fill("[data-profit-search]", "");
+  await until(async () => Number(await admin.ev(`document.querySelectorAll('[data-profit-client]').length`)) > 1);
+  const locked = await admin.ev(`(() => { const b = document.querySelector('[data-profit-projects] [data-table-scroll]'); const h = b.querySelector('thead'); b.scrollTop = 300; return { scrolls: b.scrollTop > 0, top: Math.round(h.getBoundingClientRect().top - b.getBoundingClientRect().top) }; })()`);
+  check("scrolled down, the headings still at the top", locked.scrolls && Math.abs(locked.top) <= 1, JSON.stringify(locked));
+  await admin.screenshot(process.env.SHOT ?? "/dev/null");
+
   section("From the project's start");
+  await admin.go(`/reports/profit?client=${company}`, 8000);
   const since = await admin.ev(`document.querySelector('[data-profit-period="Since start"]')?.getAttribute('href') ?? null`);
   check("a Since start choice, from its start date", (since ?? "").includes(`from=${start}`) && (since ?? "").includes(`client=${company}`), since);
 
@@ -61,8 +92,8 @@ try {
   sql(`delete from public.leads where project_id = ${P}`);
   sql(`delete from public.project_payments where project_id = ${P}`);
   sql(`delete from public.project_funding where project_id = ${P}`);
-  sql(`delete from public.projects where id = ${P}`);
-  sql(`delete from public.companies where id = ${company}`);
+  sql(`delete from public.projects where id in (${P}, ${MP}, ${TP})`);
+  sql(`delete from public.companies where id in (${company}, ${MINE}, ${THEIRS})`);
 }
 
 finish("contracts and profit");
