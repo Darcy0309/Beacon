@@ -153,16 +153,21 @@ export default function ProjectForm({ project, options, trigger, funding = null,
       const company = companyId || String(t.company_id ?? "");
       const promotesTo = isDbdev && t.type === "APPT" && String(t.company_id ?? "") === company ? String(t.id) : String(now.get("appt_project_id") ?? "");
       const str = (v) => (v == null ? "" : String(v));
+      const otherHalf = Boolean(t.type && newType?.code && t.type !== newType.code);
       setBase({
         ...record, ...t, id: project?.id, name, company_id: company, project_type_id: typeId, appt_project_id: promotesTo,
-        status_id: str(t.status_id), amount_paid: str(t.amount_paid),
+        // Between a lead project and its appointment project, the program's money is in halves: not copied whole.
+        status_id: str(t.status_id), amount_paid: otherHalf ? "" : str(t.amount_paid),
       });
       setCompanyId(company);
       setGoals(Object.fromEntries(GOAL_KEYS.map((k) => [k, str(t[k])])));
       setTyped({ lead: false, appt: false });
       setRates({ lead: str(t.bill_lead_rate), appt: str(t.bill_appointment_rate) });
       setOffice(Object.fromEntries(OFFICE.map((k) => [k, str(t[k])])));
-      setFundingPlan(t.funding);
+      // How it pays and when, with this kind's half of what was bought; the fees stay where they are.
+      setFundingPlan(otherHalf && t.funding
+        ? { ...t.funding, setup_fee: 0, list_fee: 0, ...(isDbdev ? { appts: 0, appts_included: false } : { leads: 0, first_leads: null }) }
+        : t.funding);
       setFilled((n) => n + 1);
       const from = projects.find((p) => String(p.id) === id)?.name ?? "that project";
       toast.success(`Filled in from ${from}`, { description: "Check it over and change what's different for this project." });
@@ -337,7 +342,7 @@ export default function ProjectForm({ project, options, trigger, funding = null,
 
             {/* How the client pays for the program (client, Nov 2026): administrators, on a project's own page. */}
             {canFund ? (
-              <FundingFields key={filled} plan={fundingPlan} rates={rates}
+              <FundingFields key={`${filled}:${newType?.code ?? ""}`} plan={fundingPlan} rates={rates} type={newType?.code}
                 goals={{ leads: goals.lead_goal, appts: goals.appt_goal, leadsMonth: goals.lead_goal_month, start: goals.start_date }} />
             ) : null}
 

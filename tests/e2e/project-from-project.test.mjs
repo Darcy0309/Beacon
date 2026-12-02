@@ -6,7 +6,9 @@
  * New project: Program Funding is there from the start. "Use a project's details" picks the appointment
  * project (the client's first) and fills in everything but the name and type: the office, status, contract
  * value, dates, goals, billing, Program Funding and delivery; a lead project promotes to it. Saved, the new
- * project has them all, its Program Funding too.
+ * project has them all. Between a lead and an appointment project the money isn't copied whole (Sean, Dec 2026:
+ * $3,219 on both): the plan and its dates are, with this kind's half of what was bought; not the contract value,
+ * the fees or the other half.
  *
  *   node tests/run.mjs tests/e2e/project-from-project.test.mjs
  */
@@ -58,12 +60,12 @@ try {
   check("filled in", Boolean(await until(async () => (await val('input[name="contact_name"]')) === "Pat Frederick", { timeout: 10000 })));
   check("…the name and type as typed", (await val('input[name="name"]')) === `${TAG} Michigan DBDev` && (await val('select[name="project_type_id"]')) === typeId("DBDV"));
   check("…the office", (await val('input[name="phone"]')) === "602-762-7665" && (await val('input[name="city"]')) === "Muskegon" && (await val('select[name="timezone_id"]')) === MST);
-  check("…status, contract value, dates", (await val('select[name="status_id"]')) === ACTIVE && Number(await val('input[name="amount_paid"]')) === 12000
+  check("…status and dates, the contract value left on the other", (await val('select[name="status_id"]')) === ACTIVE && (await val('input[name="amount_paid"]')) === ""
     && (await val('input[name="start_date"]')) === "2024-10-28" && (await val('input[name="end_date"]')) === "2026-12-31");
   check("…goals and billing", (await val('[data-lead-goal]')) === "700" && (await val('[data-appt-goal-month]')) === "5" && Number(await val('[data-bill-lead-rate]')) === 15
     && Number(await val('[data-bill-appointment-rate]')) === 75 && Number(await val('[data-projected-conversion]')) === 15);
-  check("…Program Funding", (await val('select[name="funding_plan"]')) === "installments" && Number(await val('input[name="funding_setup_fee"]')) === 500
-    && Number(await val('input[name="funding_list_fee"]')) === 250, `${await val('select[name="funding_plan"]')} ${await val('input[name="funding_setup_fee"]')}`);
+  check("…Program Funding: the plan, without the fees", (await val('select[name="funding_plan"]')) === "installments" && (await val('input[name="funding_setup_fee"]')) === ""
+    && (await val('input[name="funding_list_fee"]')) === "", `${await val('select[name="funding_plan"]')} ${await val('input[name="funding_setup_fee"]')}`);
   check("…delivery", ((await val('input[name="email"]')) ?? "").startsWith("leads+") && await admin.ev(`document.querySelector(${JSON.stringify(f("[data-project-appt-texts]"))}).checked`));
   check("…and it promotes its leads to that appointment project", (await val('select[name="appt_project_id"]')) === String(APPT));
   if (SHOTS) await admin.screenshot(`${SHOTS}/project-from-project.png`);
@@ -76,9 +78,9 @@ try {
   const b = row(`id = ${id}`);
   const differs = Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b?.[k]));
   check("created", id > 0);
-  check("…every detail the same as the appointment project's", differs.length === 0, `differs: ${differs.map((k) => `${k} ${JSON.stringify(a[k])}→${JSON.stringify(b?.[k])}`).join(", ")}`);
+  check("…every detail the same as the appointment project's, but its contract value", differs.join() === "amount_paid", `differs: ${differs.map((k) => `${k} ${JSON.stringify(a[k])}→${JSON.stringify(b?.[k])}`).join(", ")}`);
   check("…a lead project, promoting to it", sql(`select t.code || ':' || p.appt_project_id from public.projects p join public.project_types t on t.id = p.project_type_id where p.id = ${id}`) === `DBDV:${APPT}`);
-  check("…its Program Funding saved with it", JSON.stringify(plan(id)) === JSON.stringify(plan(APPT)), `${JSON.stringify(plan(id))} vs ${JSON.stringify(plan(APPT))}`);
+  check("…its half of the Program Funding saved with it: the 700 leads", JSON.stringify(plan(id)) === JSON.stringify({ ...plan(APPT), appts: 0, appts_included: false, setup_fee: 0, list_fee: 0 }), `${JSON.stringify(plan(id))} vs ${JSON.stringify(plan(APPT))}`);
 } finally {
   browser.close();
   const ids = [APPT, ...made].join(",");

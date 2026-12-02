@@ -17,12 +17,16 @@ import { formatIso } from "@/lib/dates";
  *   plan     the project's saved plan (project_funding's row), or null
  *   rates    { lead, appt }: the project's billing rates, as the form has them now
  *   goals    { leads, appts, leadsMonth, start }: the project's, as the form has them now
+ *   type     "DBDV" or "APPT": a program over a lead and an appointment project is entered in two halves, so it isn't
+ *            counted (and billed) twice (Sean, Dec 2026: the same $3,219 on both)
  */
-export default function FundingFields({ plan, rates, goals }) {
+export default function FundingFields({ plan, rates, goals, type }) {
+  // A plan with leads and appointments saved is as saved, none bought included; a new one starts from this kind's goal.
+  const saved = plan && plan.plan !== "monthly";
   const [f, setF] = useState(() => ({
     plan: plan?.plan ?? "monthly",
-    leads: String(plan?.leads || goals.leads || ""),
-    appts: String(plan?.appts || goals.appts || ""),
+    leads: String((saved ? plan.leads : type === "APPT" ? "" : goals.leads) || ""),
+    appts: String((saved ? plan.appts : type === "DBDV" ? "" : goals.appts) || ""),
     apptsIncluded: Boolean(plan?.appts_included),
     setupFee: plan?.setup_fee != null && Number(plan.setup_fee) ? String(Number(plan.setup_fee)) : "",
     listFee: plan?.list_fee != null && Number(plan.list_fee) ? String(Number(plan.list_fee)) : "",
@@ -50,6 +54,12 @@ export default function FundingFields({ plan, rates, goals }) {
             {FUNDING_PLANS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </Select>
         </Field>
+        {type ? (
+          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground sm:col-span-2" data-funding-halves>
+            {type === "DBDV" ? "Here, only the leads the client bought. The appointments go on its appointment project." : "Here, only the appointments the client bought. The leads go on the lead project."}
+            {" "}Put each fee on one of the two: the same amounts on both are counted and billed twice.
+          </p>
+        ) : null}
         {fixed ? (
           <>
             <Field label="Leads bought" hint={rates.lead ? `${usd(rates.lead)} a lead` : "Set the billing per lead above"}>
