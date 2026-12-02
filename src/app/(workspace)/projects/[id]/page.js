@@ -312,7 +312,7 @@ export default async function ProjectDetail({ params, searchParams }) {
               The client&apos;s list, as they see it: Update Status records how each appointment went for them.
             </p>
             {apptUpdates.length ? (
-              <div className="max-h-[36rem] overflow-y-auto">
+              <div className="max-h-[36rem] overflow-y-auto [--table-max:36rem]">
                 <ClientAppointments rows={apptUpdates} carriers={carriers} today={today} timeZone={timeZone} back={`/projects/${p.id}#appointment-updates`} />
               </div>
             ) : <p className="p-8 text-center text-sm text-muted-foreground">No appointments {apptAll ? "on this project yet" : apptRange ? `from ${apptSpanLabel}` : "in the 60 days either side of today"}.</p>}
