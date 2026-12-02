@@ -176,6 +176,12 @@ export default async function PayReport({ searchParams }) {
                   </TableCell>
                   <TableCell className={cn("text-right tabular-nums", p.model === "hybrid" && p.paidBy === "commission" && "font-semibold text-primary")}>
                     {usd(p.commission)}
+                    {p.parts && p.commission ? (
+                      <div className="text-[0.7rem] font-normal text-muted-foreground" data-commission-parts>
+                        {[["lead", "lead"], ["appt", "appointment"], ["conf", "confirmation"], ["charged back", "chargeback"]]
+                          .filter(([, k]) => p.parts[k]).map(([label, k]) => `${usd(p.parts[k])} ${label}`).join(" · ")}
+                      </div>
+                    ) : null}
                   </TableCell>
                   <TableCell className={cn("text-right tabular-nums", p.model === "hybrid" && p.paidBy === "commission" && p.specialPay && "font-semibold text-primary")} data-special-pay>
                     {p.specialPay ? usd(p.specialPay) : "—"}
@@ -284,17 +290,24 @@ const BONUS_LABEL = { lead: "Units", lead_adjust: "Units bonus taken back", appt
 
 /**
  * One person's production for the period (Sean, Nov 2026): what they were paid for, counted, with
- * Lead-Corrected, dec sheets and Special Pay requests; and each bonus, with the days it counts.
+ * Lead-Corrected, dec sheets and Special Pay requests; and each bonus, with the days it counts. Each with what it was
+ * paid (Sean, Dec 2026: "Confirmations shows a 1 and next to it would be $5"), the commission's adding up to it, down to
+ * the pay due; a manager sees their own the same.
  */
 function PaySummary({ person: p, bonuses }) {
   const lines = [
-    ["Leads", p.leads, null],
-    ["Appointments", p.appointments, null],
-    ["Confirmations", p.confirmations, null],
+    ["Leads", p.leads, p.parts?.lead],
+    ["Appointments", p.appointments, p.parts?.appointment],
+    ["Confirmations", p.confirmations, p.parts?.confirmation],
+    ["Chargebacks", p.parts ? p.parts.chargebacks : p.chargebacks, p.parts?.chargeback],
+    ["Total commission", null, p.commission, true],
+    ["Special Pay (goal hit)", p.specials, p.specialPay],
     ["Lead-Corrected", p.corrected, p.correctedPay],
     ["Dec sheets", p.decSheets, p.decSheetPay],
     ["Special Pay asked for", p.requests, p.requestPay],
-    ["Chargebacks", p.chargebacks, null],
+    ["Bonuses", null, p.bonus],
+    ...(p.model === "hybrid" ? [["Hourly pay", null, p.hourlyPay]] : []),
+    ["Pay due", null, p.pay, true],
   ];
   const range = (b) => `${formatIso(b.from, "short")}–${formatIso(b.to, "short")}`;
   return (
@@ -302,13 +315,18 @@ function PaySummary({ person: p, bonuses }) {
       <SectionHeader label={`${p.name} · Summary`} icon={Trophy} action={p.plan ? <ToneBadge tone="emerald">{PLAN_LABEL[p.plan]}</ToneBadge> : null} />
       <div className="grid gap-5 p-5 md:grid-cols-2">
         <dl className="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1.5 text-sm">
-          {lines.map(([label, count, amount]) => (
+          {lines.map(([label, count, amount, total]) => (
             <div key={label} className="contents" data-summary-line={label}>
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="text-right font-semibold tabular-nums">{Number(count ?? 0).toLocaleString()}</dd>
-              <dd className="text-right tabular-nums text-muted-foreground">{amount ? usd(amount) : ""}</dd>
+              <dt className={total ? "border-t border-[var(--panel-border)] pt-1.5 font-semibold" : "text-muted-foreground"}>{label}</dt>
+              <dd className={cn("text-right font-semibold tabular-nums", total && "border-t border-[var(--panel-border)] pt-1.5")}>{count == null ? "" : Number(count).toLocaleString()}</dd>
+              <dd className={cn("text-right tabular-nums", total ? "border-t border-[var(--panel-border)] pt-1.5 font-semibold" : "text-muted-foreground")}>{amount == null ? "" : usd(amount)}</dd>
             </div>
           ))}
+          {p.model === "hybrid" ? (
+            <p className="col-span-3 mt-1 text-xs text-muted-foreground" data-summary-hybrid>
+              Hybrid: the pay due is the higher of the hourly pay and the commission with Special Pay and extras{p.paidBy ? ` (this period, ${p.paidBy === "hourly" ? "the hourly pay" : "the commission"})` : ""}, with any bonus on top.
+            </p>
+          ) : null}
         </dl>
         <div>
           <div className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Bonuses this period</div>

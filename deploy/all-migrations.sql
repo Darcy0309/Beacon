@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-01: 183 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-01: 184 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -30533,6 +30533,41 @@ begin
 end $$;
 revoke execute on function public.profit_figures(date, date, boolean) from public, anon;
 grant execute on function public.profit_figures(date, date, boolean) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270319100000_pay_breakdown.sql
+-- ==============================================================================================================
+
+-- What a person's commission is made of (Sean, Dec 2026: "add a column so the confirmation pay is sub-totaled along with
+-- Appointment pay so we can see the different totals that will add up to their Total Commission… The manager should be
+-- able to see these same totals on their own pay summary").
+--
+--   pay_breakdown(from, to, user)   each person's lead, appointment and confirmation pay earned in the days, and what
+--                                   was charged back of the three (a minus amount, and how many): together, the
+--                                   commission Pay & Hours shows. The days as pay_report() counts them.
+--   As the signed-in person sees pay_events: an administrator everyone's, anyone else their own.
+--   Safe to run more than once.
+
+create or replace function public.pay_breakdown(p_from date, p_to date, p_user bigint default null)
+returns table (user_id bigint, lead_pay numeric, appointment_pay numeric, confirmation_pay numeric, chargeback_pay numeric, chargebacks bigint)
+language sql stable set search_path = public as $$
+  select pe.user_id,
+         coalesce(sum(pe.amount) filter (where pe.kind = 'lead' and not pe.is_chargeback), 0),
+         coalesce(sum(pe.amount) filter (where pe.kind = 'appointment' and not pe.is_chargeback), 0),
+         coalesce(sum(pe.amount) filter (where pe.kind = 'confirmation' and not pe.is_chargeback), 0),
+         coalesce(sum(pe.amount) filter (where pe.is_chargeback), 0),
+         count(*) filter (where pe.is_chargeback)
+    from public.pay_events pe
+   where pe.kind in ('lead', 'appointment', 'confirmation') and pe.user_id is not null
+     and pe.created_at >= (p_from::timestamp at time zone public.business_tz())
+     and pe.created_at <  ((p_to + 1)::timestamp at time zone public.business_tz())
+     and (p_user is null or pe.user_id = p_user)
+   group by 1;
+$$;
+revoke execute on function public.pay_breakdown(date, date, bigint) from public, anon;
+grant execute on function public.pay_breakdown(date, date, bigint) to authenticated;
 
 notify pgrst, 'reload schema';
 

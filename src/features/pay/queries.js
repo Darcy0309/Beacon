@@ -58,12 +58,19 @@ export async function getPayProfiles() {
  * hourly pay, commission (lead, appointment and confirmation pay, less
  * chargebacks), Special Pay (a DB dev project's lead goal hit; with the
  * commission, what a hybrid's hours are weighed against), and what they are
- * due. Everyone but an administrator gets only their own row.
+ * due. Everyone but an administrator gets only their own row. `parts`: what
+ * the commission is made of (pay_breakdown(); Sean, Dec 2026), adding up to
+ * it; null before its migration (20270319).
  */
 export async function getPayReport({ from, to, userId = null }) {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("pay_report", { p_from: from, p_to: to, p_user: userId });
+  const [{ data, error }, made] = await Promise.all([
+    supabase.rpc("pay_report", { p_from: from, p_to: to, p_user: userId }),
+    supabase.rpc("pay_breakdown", { p_from: from, p_to: to, p_user: userId }),
+  ]);
   if (error) throw error;
+  if (made.error && made.error.code !== "PGRST202") throw made.error;
+  const partsOf = made.error ? null : new Map((made.data ?? []).map((b) => [b.user_id, b]));
   return (data ?? []).map((r) => {
     const paidMinutes = n(r.paid_minutes);
     const pay = n(r.pay);
@@ -87,6 +94,9 @@ export async function getPayReport({ from, to, userId = null }) {
       hourlyPay,
       // Every pay event in the period is the commission side; Special Pay is shown on its own.
       commission: Math.round((n(r.commission) - specialPay - extras) * 100) / 100,
+      parts: partsOf ? (({ lead_pay, appointment_pay, confirmation_pay, chargeback_pay, chargebacks } = {}) => ({
+        lead: n(lead_pay), appointment: n(appointment_pay), confirmation: n(confirmation_pay), chargeback: n(chargeback_pay), chargebacks: n(chargebacks),
+      }))(partsOf.get(r.user_id)) : null,
       specialPay,
       extras,
       decSheets: n(r.dec_sheets),
@@ -100,8 +110,9 @@ export async function getPayReport({ from, to, userId = null }) {
       plan: r.bonus_plan ?? null,
       specials: n(r.specials),
       pay,
-      // Which side of a hybrid won, for the report to say so.
-      paidBy: r.pay_model === "hybrid" && hourlyPay > n(r.commission) ? "hourly" : "commission",
+      // Which side of a hybrid won, for the report to say so: null when neither did (the same, as with nothing earned
+      // yet; Sean, Dec 2026: every hybrid read "Commission").
+      paidBy: r.pay_model !== "hybrid" || n(r.commission) > hourlyPay ? "commission" : hourlyPay > n(r.commission) ? "hourly" : null,
       perHour: paidMinutes ? pay / (paidMinutes / 60) : null,
       calls: n(r.calls),
       leads: n(r.leads),
