@@ -1,5 +1,5 @@
--- Lighthouse, LIVE: the local caller-ID numbers bought in Twilio from Sean's list (Nov 26 and Nov 30, 2026; the APPTS duplicates left out, San Antonio's 726 added), as
--- Phone Lines. 89 lines, kind 'local', labelled as the list names them; one bought in an overlay (470 for 770)
+-- Lighthouse, LIVE: the local caller-ID numbers bought in Twilio from Sean's list (Nov 26 and Nov 30, 2026; the APPTS duplicates left out, San Antonio's 726 added; Cincinnati's 513, Dec 2), as
+-- Phone Lines. 90 lines, kind 'local', labelled as the list names them; one bought in an overlay (470 for 770)
 -- says the area code it calls for (serves), so Auto picks it for a project there.
 -- Run it whole in the Supabase SQL editor. Safe to run again: a number already listed keeps its kind and gets the
 -- label and area code below.
@@ -50,6 +50,7 @@ insert into public.phone_lines (number, kind, label, serves) values
   ('+15074194610', 'local', 'MN (South/West state)', null),
   ('+15094369928', 'local', 'WA (Spokane)', null),
   ('+17373024944', 'local', 'TX (Austin)', '512'),
+  ('+15138756050', 'local', 'OH (Cincinnati)', null),
   ('+15206755448', 'local', 'AZ (Tucson)', null),
   ('+15403849696', 'local', 'VA (Roanoke)', null),
   ('+15709841187', 'local', 'PA (Northeast)', null),
@@ -109,5 +110,5 @@ insert into public.phone_lines (number, kind, label, serves) values
   ('+19897124618', 'local', 'MI (North)', null)
 on conflict (number) do update set label = excluded.label, serves = excluded.serves;
 
--- Check: 89 local lines, 26 of them calling for another area code.
+-- Check: 90 local lines, 26 of them calling for another area code.
 select count(*) filter (where kind = 'local') as local_lines, count(serves) as overlay_lines from public.phone_lines;
