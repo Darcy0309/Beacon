@@ -45,7 +45,17 @@ try {
   const leads = Number(sql("select count(*) from public.lead_classes c join public.leads l on l.id = c.id where c.stage = 'appt' and c.viable and l.deleted_at is null"));
   const pipeline = await until(() => tile("Leads Across Campaigns"));
   check("Leads Across Campaigns counts the viable leads, still to work", (pipeline ?? "").includes(leads.toLocaleString()) && /viable, still to work/i.test(pipeline ?? "") && !/on the book/i.test(pipeline ?? ""), `${pipeline} (${leads} leads)`);
-  check("…and the database development count reads as the tile's heading does", await admin.ev(`document.querySelector('[data-dbdev-count]')?.classList.contains('stat-label') ?? false`));
+  // The Appointments Set tile counts appointments, not projects (Sean, Dec 2026), over a time that can be changed.
+  const setAll = () => sql(`select count(*) filter (where t.code = 'APPT') || '/' || count(*) filter (where t.code = 'DBDV') from public.appointments a
+    join public.projects p on p.id = coalesce(a.set_project_id, a.project_id) and p.deleted_at is null join public.project_types t on t.id = p.project_type_id where a.invalid_at is null and a.deleted_at is null`);
+  check("Appointments Set: this month to begin with", /this month/i.test(await admin.ev(`document.querySelector('[data-appts-set-when]')?.innerText ?? ''`)));
+  await admin.go("/projects?ap=all&rep=all", 5000);
+  const [onAppt, onDbdev] = setAll().split("/").map((n) => Number(n).toLocaleString());
+  const setLine = await until(() => admin.ev(`document.querySelector('[data-appts-set]')?.innerText ?? null`));
+  check("…All: every one set, by the kind of project it was set on", (setLine ?? "").includes(`${onAppt} appt · ${onDbdev} DB dev`), `${setLine} (${setAll()})`);
+  await admin.go("/projects?af=2001-01-01&at=2001-01-31&rep=all", 5000);
+  check("…a range of its own", /Jan 1/.test(await admin.ev(`document.querySelector('[data-appts-set-when]')?.innerText ?? ''`)) && /^0 appt · 0 DB dev/.test(await admin.ev(`document.querySelector('[data-appts-set]')?.innerText ?? ''`)));
+  await admin.go("/projects", 5000);
 
   // Oct 2026: the tiles follow the list's Sales Rep, as on the Clients page.
   sql(`update public.companies set sales_rep_id = ${MIKE} where id = ${company}`);
@@ -56,7 +66,7 @@ try {
   await admin.go(`/projects?rep=${MIKE}`, 5000);
   const campaigns = await until(async () => { const t = await tile("Active Campaigns"); return t?.includes(`${mike}'s clients`) && t; });
   check("with a Sales Rep picked, the tiles count that rep's clients' projects", Boolean(campaigns) && campaigns.includes(`${mikeProjects} total`), `${campaigns} (${mikeProjects})`);
-  const repLeads = await until(async () => { const t = await tile("Leads Across Campaigns"); return t?.startsWith(`Leads Across Campaigns ${mikeLeads.toLocaleString()} `) && t; }, { timeout: 8000 });
+  const repLeads = await until(async () => { const t = await tile("Leads Across Campaigns"); return t?.toLowerCase().startsWith(`leads across campaigns ${mikeLeads.toLocaleString()} `) && t; }, { timeout: 8000 });
   check("…and their leads", Boolean(repLeads) && repLeads.includes(`${mike}'s clients`), `${repLeads ?? await tile("Leads Across Campaigns")} (${mikeLeads})`);
   await admin.go("/projects", 5000);
 

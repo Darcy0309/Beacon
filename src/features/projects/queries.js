@@ -5,6 +5,7 @@ import { colorFor, fullName, shortDate, shortName, timeAgo } from "@/lib/format"
 import { inner, one, paged, readAll, runPaged, searchWords } from "@/lib/server/query-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { fundingSchedule, readFunding } from "@/lib/funding";
+import { addDays } from "@/lib/dates";
 
 const projectSelect = ({ company = false, type = false, status = false } = {}) => `
   *,
@@ -162,6 +163,36 @@ export async function getProjectStats(companies = null) {
     };
   });
   return { projects, total: { leads: Number(all?.leads ?? 0), active: Number(all?.leads_active ?? 0), namesLeft: Number(all?.names_left ?? 0) } };
+}
+
+/**
+ * The appointments set (not found invalid) from `from` to `to` (the business's days; null for all of them), by the kind
+ * of project each was set on, for the projects given ([{ id, type }]): { appt, dbdev }. As the signed-in person sees them.
+ */
+export async function getAppointmentsSet(projects, { from = null, to = null, timeZone }) {
+  const supabase = await createClient();
+  const typeOf = new Map(projects.map((p) => [p.id, p.type]));
+  const out = { appt: 0, dbdev: 0 };
+  if (!typeOf.size) return out;
+  const rows = await readAll((a, b) => {
+    let q = supabase.from("appointments").select("id, project_id, set_project_id, appt_create_date").is("invalid_at", null).order("id").range(a, b);
+    // A day wider each way, then kept to the business's own days below.
+    if (from) q = q.gte("appt_create_date", `${addDays(from, -1)}T00:00:00Z`);
+    if (to) q = q.lt("appt_create_date", `${addDays(to, 2)}T00:00:00Z`);
+    return q;
+  }, { max: 200000 });
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  for (const r of rows) {
+    const type = typeOf.get(r.set_project_id ?? r.project_id);
+    if (!type) continue;
+    if (from || to) {
+      const d = r.appt_create_date ? day.format(new Date(r.appt_create_date)) : null;
+      if (!d || (from && d < from) || (to && d > to)) continue;
+    }
+    if (type === "DBDV") out.dbdev += 1;
+    else out.appt += 1;
+  }
+  return out;
 }
 
 export async function getProject(id) {

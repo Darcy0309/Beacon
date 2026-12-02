@@ -1,4 +1,4 @@
-import { FolderKanban, Target, Activity, DollarSign } from "lucide-react";
+import { FolderKanban, Target, CalendarCheck, DollarSign } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import Link from "@/components/shared/intent-link";
 import ToneBadge from "@/components/shared/tone-badge";
@@ -9,7 +9,12 @@ import SectionHeader from "@/components/shared/section-header";
 import { Card } from "@/components/ui/card";
 import { TableCell, TableRow } from "@/components/ui/table";
 import FilterTable from "@/components/shared/filter-table";
-import { listAllProjects, getFilteredClients, getProjectStats, getOfficeOptions, getSentNames } from "@/features/projects/queries";
+import DateRangePicker from "@/components/shared/date-range-picker";
+import PeriodSwitch from "@/features/dashboard/components/period-switch";
+import { otherParams } from "@/features/dashboard/views";
+import { formatRange, isIsoDate, monthStart } from "@/lib/dates";
+import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
+import { getAppointmentsSet, listAllProjects, getFilteredClients, getProjectStats, getOfficeOptions, getSentNames } from "@/features/projects/queries";
 import { getClientGroups, ownsClients } from "@/features/clients/queries";
 import { getLookups } from "@/lib/server/lookups";
 import { readListParams } from "@/lib/paging";
@@ -27,7 +32,8 @@ const statusTone = { Active: "emerald", Paused: "amber", Draft: "slate", Complet
 
 export default async function ProjectsPage({ searchParams }) {
   // 100 to a page to begin with (Sean, Nov 2026): each client has a DB dev and an appointment project, so 10 showed only 5 clients.
-  const params = readListParams(await searchParams, ["status", "type", "client", "group", "rep", "state"], { defaultPer: 100 });
+  const sp = await searchParams;
+  const params = readListParams(sp, ["status", "type", "client", "group", "rep", "state"], { defaultPer: 100 });
   // ?rep=<user id>: the projects of the clients that Sales Rep owns (Sean, Oct 2026); ?rep=all, everyone's.
   const allReps = params.filters.rep === "all";
   if (params.filters.rep && !/^[1-9]\d{0,17}$/.test(params.filters.rep)) delete params.filters.rep;
@@ -89,7 +95,16 @@ export default async function ProjectsPage({ searchParams }) {
   const byAmount = top(activeProjects, "amount");
   const statuses = [...projects.reduce((m, p) => m.set(p.status, (m.get(p.status) ?? 0) + 1), new Map())]
     .sort((a, b) => (a[0] === "Active" ? -1 : b[0] === "Active" ? 1 : b[1] - a[1]));
-  const kinds = [["Appts", projects.filter((p) => p.type === "APPT").length], ["DB Dev", projects.filter((p) => p.type === "DBDV").length]];
+  // Appointments set (Sean, Dec 2026: "what is the time period?… can I filter it by timeline"; the tile counted projects,
+  // under the name Appointment Setting): this month to begin with, the year, all, or a range (?af=&at=), by the kind of
+  // project each was set on.
+  const [today, timeZone] = await Promise.all([getBusinessToday(), getBusinessTimeZone()]);
+  const setRange = isIsoDate(sp?.af) && isIsoDate(sp?.at) && sp.af <= sp.at ? { from: sp.af, to: sp.at } : null;
+  const setKey = setRange ? "range" : ["year", "all"].includes(sp?.ap) ? sp.ap : "month";
+  const setDays = setRange ?? (setKey === "all" ? {} : { from: setKey === "year" ? `${today.slice(0, 4)}-01-01` : monthStart(today), to: today });
+  const apptsSet = await getAppointmentsSet(projects, { ...setDays, timeZone });
+  const setWhen = setKey === "all" ? "all time" : setRange ? formatRange(setRange.from, setRange.to) : setKey === "year" ? "this year" : "this month";
+  const setParams = otherParams(sp, "ap", "af", "at");
 
   const tiles = [
     { label: "Active Campaigns", value: String(active), note: `${projects.length} total${whose ? ` · ${whose}` : ""}`,
@@ -102,12 +117,20 @@ export default async function ProjectsPage({ searchParams }) {
       series: byLeads.map((p) => p.toCall), seriesLabels: byLeads.map((p) => short(p.name)), seriesTitles: byLeads.map((p) => p.name),
       seriesNames: byLeads.map(() => "Viable leads"),
       seriesCaption: apptProjects.filter((p) => p.toCall > 0).length > byLeads.length ? `Viable leads by appt project · top ${byLeads.length}` : "Viable leads by appt project" },
-    { label: "Appointment Setting", value: String(projects.filter((p) => p.type === "APPT").length),
-      // As the tile's own heading reads.
-      note: <span className="stat-label" data-dbdev-count>{projects.filter((p) => p.type === "DBDV").length} database development</span>,
-      icon: Activity, accent: "var(--neon-violet)",
-      series: kinds.map(([, n]) => n), seriesLabels: kinds.map(([k]) => k), seriesTitles: ["Appointment setting", "Database development"],
-      seriesCaption: "Projects by kind" },
+    { label: "Appointments Set", value: (apptsSet.appt + apptsSet.dbdev).toLocaleString(), note: <span data-appts-set-when>{setWhen}</span>,
+      action: <PeriodSwitch param="ap" current={setKey} params={setParams} options={[["month", "Month"], ["year", "Year"], ["all", "All"]]} base="/projects" />,
+      children: (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground" data-appts-set>
+          <span>{apptsSet.appt.toLocaleString()} appt · {apptsSet.dbdev.toLocaleString()} DB dev</span>
+          <form action="/projects" className="inline-flex">
+            {Object.entries(setParams).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+            <DateRangePicker key={`${setRange?.from}:${setRange?.to}`} fromName="af" toName="at" defaultFrom={setRange?.from} defaultTo={setRange?.to} max="today" maxDays={3660} active={Boolean(setRange)} />
+          </form>
+        </div>
+      ),
+      icon: CalendarCheck, accent: "var(--neon-violet)",
+      series: [apptsSet.appt, apptsSet.dbdev], seriesLabels: ["Appts", "DB Dev"], seriesTitles: ["Set on appointment projects", "Set on database development projects"],
+      seriesCaption: "By the kind of project they were set on" },
     ...(client ? [] : [{ label: "Contract Value", value: contract ? `$${Math.round(contract / 1000)}k` : "—", note: "across active work",
       icon: DollarSign, accent: "var(--neon-amber)",
       series: byAmount.map((p) => p.amount), seriesLabels: byAmount.map((p) => short(p.name)), seriesTitles: byAmount.map((p) => p.name),

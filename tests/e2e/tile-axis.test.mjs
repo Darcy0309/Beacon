@@ -31,8 +31,8 @@ try {
   section("Projects: what each bar is");
   await admin.go("/projects", 8000);
   await sleep(500);
-  const kinds = await labels(admin, "Appointment Setting");
-  check("Appointment Setting: appointment and DB dev projects", kinds?.labels.join() === "Appts,DB Dev" && kinds.caption === "Projects by kind", JSON.stringify(kinds));
+  const kinds = await labels(admin, "Appointments Set");
+  check("Appointments Set: on appointment and DB dev projects", kinds?.labels.join() === "Appts,DB Dev" && kinds.caption === "By the kind of project they were set on", JSON.stringify(kinds));
   const status = await labels(admin, "Active Campaigns");
   check("Active Campaigns: projects by status", status?.labels.includes("Active") && status.caption === "Projects by status", JSON.stringify(status));
   const leads = await labels(admin, "Leads Across Campaigns");
