@@ -32,11 +32,16 @@ sql(`insert into public.pay_events (user_id, project_id, lead_id, appointment_id
 const OLD = Number(sql(`insert into public.leads (company_name, project_id, stage, import_date) values (${lit(`${TAG} Old Business`)}, ${P}, 'appt', now()) returning id`));
 sql(`insert into public.appointments (lead_id, user_id, project_id, set_project_id, appt_date, appt_create_date) values (${OLD}, ${SEAN}, ${P}, ${P}, ${lit(today)}, now() - interval '3 days')`);
 const ADMIN = Number(sql("select id from public.users where email = 'admin@beacon.test'"));
-// Another Sales Rep's client, whose funding the administrator (one themselves, with the client below) can't see.
+// The administrator's own client (they are a Sales Rep), and another Sales Rep's: its funding is in this report (Sean,
+// Dec 2026: "the option for sales rep and all"), though not on its project's page.
 const MINE = Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} Mine`)}, ${ADMIN}) returning id`));
 const MP = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Mine Appts`)}, ${MINE}, ${typeId("APPT")}, 1) returning id`));
 const THEIRS = Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} Theirs`)}, ${SEAN}) returning id`));
 const TP = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Theirs Appts`)}, ${THEIRS}, ${typeId("APPT")}, 1) returning id`));
+
+sql(`update public.projects set bill_appointment_rate = 70 where id = ${TP}`);
+sql(`insert into public.project_funding (project_id, plan, appts, appts_included, setup_fee) values (${TP}, 'advance', 26, true, 349)`);
+sql(`insert into public.project_payments (project_id, kind, seq, label, due_date, amount, appts, fees) values (${TP}, 'installment', 1, 'Paid in advance', ${lit(today)}, 2169, 26, 349)`);
 
 const browser = await launchBrowser();
 try {
@@ -64,7 +69,13 @@ try {
   check("theirs, not another's", Boolean(await until(() => row(`[data-profit-project="${MP}"]`))) && !(await row(`[data-profit-project="${TP}"]`)));
   await admin.go("/reports/profit?rep=all", 8000);
   const other = await until(() => row(`[data-profit-project="${TP}"]`));
-  check("All: another Sales Rep's too, its funding said to be theirs", /Another Sales Rep's/.test(other ?? "") && Boolean(await row("[data-profit-hidden]")), other);
+  check("All: another Sales Rep's too, with its funding: $2,169, all of it owed", /Paid in advance \$2,169 \$1,820 appts · \$349 fees \$0 \$2,169/.test(other ?? "") && !(await row("[data-profit-hidden]")), other);
+  await admin.go(`/reports/profit?rep=${SEAN}`, 8000);
+  check("that Sales Rep picked: theirs, with its funding, not the administrator's own", /\$2,169/.test((await until(() => row(`[data-profit-project="${TP}"]`))) ?? "") && !(await row(`[data-profit-project="${MP}"]`)));
+  await admin.go(`/projects/${TP}`, 6000);
+  check("…the project's page still keeps it to its own Sales Rep", !/Program Funding/i.test(await admin.ev("document.querySelector('main')?.innerText ?? document.body.innerText")));
+  await admin.go("/reports/profit?rep=all", 8000);
+  await until(() => row(`[data-profit-project="${TP}"]`));
 
   section("Found by typing, the headings locked");
   await admin.fill("[data-profit-search]", `${TAG} theirs`);
@@ -92,6 +103,8 @@ try {
   sql(`delete from public.leads where project_id = ${P}`);
   sql(`delete from public.project_payments where project_id = ${P}`);
   sql(`delete from public.project_funding where project_id = ${P}`);
+  sql(`delete from public.project_payments where project_id = ${TP}`);
+  sql(`delete from public.project_funding where project_id = ${TP}`);
   sql(`delete from public.projects where id in (${P}, ${MP}, ${TP})`);
   sql(`delete from public.companies where id in (${company}, ${MINE}, ${THEIRS})`);
 }

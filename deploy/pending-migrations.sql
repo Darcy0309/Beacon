@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-01: 29 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-01: 30 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -2873,6 +2873,39 @@ language sql stable set search_path = public as $$
 $$;
 revoke execute on function public.pay_breakdown(date, date, bigint) from public, anon;
 grant execute on function public.pay_breakdown(date, date, bigint) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270320100000_profit_money.sql
+-- ==============================================================================================================
+
+-- Contracts & Profit, every client's funding (Sean, Dec 2026, asked whether he and Mike should see each other's: "Let's
+-- have the option for sales rep and all on the funding report"). A Sales Rep's own clients' alone is still what the
+-- project's page, Payments Due and the reminders give (sees_project_funding(), Nov 2026); this report reads all of it.
+--
+--   profit_money()   { funding: [...], payments: [...] }: every project's plan and payments, for the report's figures.
+--                    Administrators only. One value, not rows, which the API stops at 1,000.
+--
+-- Safe to run more than once.
+
+create or replace function public.profit_money()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not (public.is_admin() and public.mfa_satisfied()) then
+    raise exception 'Reports are for administrators' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'funding', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (
+      select f.project_id, f.plan, f.leads, f.appts, f.appts_included, f.setup_fee, f.list_fee, f.payments, f.first_leads
+        from public.project_funding f join public.projects p on p.id = f.project_id and p.deleted_at is null) t),
+    'payments', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (
+      select pp.id, pp.project_id, pp.kind, pp.amount, pp.fees, pp.due_date, pp.paid_at, pp.removed_at
+        from public.project_payments pp join public.projects p on p.id = pp.project_id and p.deleted_at is null) t));
+end $$;
+revoke execute on function public.profit_money() from public, anon;
+grant execute on function public.profit_money() to authenticated;
 
 notify pgrst, 'reload schema';
 

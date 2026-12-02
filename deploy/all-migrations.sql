@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-01: 184 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-01: 185 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -30568,6 +30568,39 @@ language sql stable set search_path = public as $$
 $$;
 revoke execute on function public.pay_breakdown(date, date, bigint) from public, anon;
 grant execute on function public.pay_breakdown(date, date, bigint) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270320100000_profit_money.sql
+-- ==============================================================================================================
+
+-- Contracts & Profit, every client's funding (Sean, Dec 2026, asked whether he and Mike should see each other's: "Let's
+-- have the option for sales rep and all on the funding report"). A Sales Rep's own clients' alone is still what the
+-- project's page, Payments Due and the reminders give (sees_project_funding(), Nov 2026); this report reads all of it.
+--
+--   profit_money()   { funding: [...], payments: [...] }: every project's plan and payments, for the report's figures.
+--                    Administrators only. One value, not rows, which the API stops at 1,000.
+--
+-- Safe to run more than once.
+
+create or replace function public.profit_money()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not (public.is_admin() and public.mfa_satisfied()) then
+    raise exception 'Reports are for administrators' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'funding', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (
+      select f.project_id, f.plan, f.leads, f.appts, f.appts_included, f.setup_fee, f.list_fee, f.payments, f.first_leads
+        from public.project_funding f join public.projects p on p.id = f.project_id and p.deleted_at is null) t),
+    'payments', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (
+      select pp.id, pp.project_id, pp.kind, pp.amount, pp.fees, pp.due_date, pp.paid_at, pp.removed_at
+        from public.project_payments pp join public.projects p on p.id = pp.project_id and p.deleted_at is null) t));
+end $$;
+revoke execute on function public.profit_money() from public, anon;
+grant execute on function public.profit_money() to authenticated;
 
 notify pgrst, 'reload schema';
 
