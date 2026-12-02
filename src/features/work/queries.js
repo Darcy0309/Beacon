@@ -251,7 +251,7 @@ export async function getLatestAppointment(leadId) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("appointments")
-    .select("id, appt_date, appt_time, duration_min, rep_name, user_id, follow_up_user_id, set_stage, qa_status, confirmed_at, invalid_at")
+    .select("id, appt_date, appt_time, duration_min, rep_name, user_id, follow_up_user_id, set_stage, qa_status, confirmed_at, invalid_at, setter:users!appointments_user_id_fkey(id, first_name, last_name, email)")
     .eq("lead_id", Number(leadId))
     .is("deleted_at", null)
     .or("qa_status.is.null,qa_status.neq.failed")

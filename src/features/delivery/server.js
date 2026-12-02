@@ -48,7 +48,8 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
       professionals, covered_employees, location_ownership, building_age, building_stories, building_acres,
       employees_full_time, employees_part_time, subcontractors_pct, auto_types, drivers, travel_radius, xmod, annual_payroll, dot_number, cargo, claims_3yrs,
       project_id, insurance:insurance_details(*),
-      assigned:users!leads_assigned_user_id_fkey(first_name, last_name, email)`)
+      assigned:users!leads_assigned_user_id_fkey(first_name, last_name, email),
+      developer:users!leads_dbdv_user_id_fkey(first_name, last_name, email, role)`)
     .eq("id", leadId)
     // The server's role reads past the rule that hides a deleted lead: a deleted lead has no sheet.
     .is("deleted_at", null)
@@ -70,7 +71,7 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
   // News of the appointment: confirmed, or cancelled. A cancelled one is no longer the lead's
   // appointment, so it is read by the call that cancelled it.
   const notice = APPOINTMENT_NOTICES[one(call?.result)?.effect] ?? null;
-  const apptColumns = "id, appt_date, appt_time, duration_min, rep_name, call_record_id";
+  const apptColumns = "id, appt_date, appt_time, duration_min, rep_name, call_record_id, setter:users!appointments_user_id_fkey(first_name, last_name, email, role)";
   const apptQuery = notice === "CANCELLED" && call?.appointment_id
     ? admin.from("appointments").select(apptColumns).eq("id", call.appointment_id).maybeSingle()
     : admin.from("appointments").select(apptColumns).eq("lead_id", leadId).is("invalid_at", null).is("deleted_at", null)
@@ -99,7 +100,11 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
   const fileToken = origin && docs?.length ? sheetToken(leadId) : null;
 
   const ins = one(lead.insurance) ?? {};
-  const rep = one(call?.user) ?? one(lead.assigned);
+  // The account manager is whoever did the work (Sean, Dec 2026: "the appointment manager's name is always there from
+  // their work and not changed based on who might make a change to the record"): the manager who set its appointment,
+  // else who developed the lead; only without either, whoever made the call that sent it, else who holds the name.
+  const staffOf = (u) => (u && u.role !== "client" ? u : null);
+  const rep = staffOf(one(appt?.setter)) ?? staffOf(one(lead.developer)) ?? one(call?.user) ?? one(lead.assigned);
   const address = [lead.address, [lead.city, lead.state, lead.zip].filter(Boolean).join(" ")].filter(Boolean);
 
   const sheet = {

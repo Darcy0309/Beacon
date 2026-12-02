@@ -355,10 +355,12 @@ export default async function LeadSheet({ params, searchParams }) {
       : me?.role === "client" ? { href: "/", label: "Back to dashboard" }
       : { href: "/leads", label: "Back to leads" });
 
-  // The lead account manager developed the name (database development); the
-  // appointment manager holds it once it is promoted to appointment setting.
+  // The lead account manager developed the name (database development); the appointment manager set its
+  // appointment (Sean, Dec 2026: from their work, not whoever changed the record since), else holds it on
+  // appointment setting.
   const leadManager = r.developer ?? (r.stage === "dbdev" ? r.assigned : null);
-  const apptManager = r.stage === "appt" ? r.assigned : null;
+  const apptSetter = Array.isArray(latestAnyAppt?.setter) ? latestAnyAppt.setter[0] : latestAnyAppt?.setter;
+  const apptManager = apptSetter ?? (r.stage === "appt" ? r.assigned : null);
 
   // The policy lines the client always wants listed, and any other with something in it.
   const lines = POLICY_LINES.filter((l) => (l.always || ins?.[l.date] || ins?.[l.carrier]) && !view.hidden(`line_${l.key}`))
