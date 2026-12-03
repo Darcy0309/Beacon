@@ -240,14 +240,16 @@ try {
   section("An appointment manager's month");
   {
     // Four valid set last month, their dates passed: the $300 tier at the third, the $500 at the fourth ($200 more).
+    // Asked through this pay period's end: a bonus is its period's, which on the month's first days isn't over yet.
+    const payTo = sql(`select ends_on from public.pay_period_of(${lit(today)}::date)`);
     const month = sql(`select (date_trunc('month', (now() at time zone public.business_tz())::date) - interval '1 month')::date::text`);
     const id = newLead(APPT, RACHEL);
     [3, 4, 5, 6].forEach((d) => sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time, qa_status, created_at)
       values (${id}, ${RACHEL}, ${APPT}, ${lit(month)}::date + ${d}, '10:00 AM', 'passed', (${lit(month)}::date + 1 + interval '10 hours') at time zone public.business_tz())`));
-    const rows = all(`select amount::float as amount, counted::float as counted, label from public.pay_bonuses(${lit(month)}, ${lit(today)}, ${RACHEL}) where plan = 'appt_monthly'`);
+    const rows = all(`select amount::float as amount, counted::float as counted, label from public.pay_bonuses(${lit(month)}, ${lit(payTo)}, ${RACHEL}) where plan = 'appt_monthly'`);
     check("both tiers, paid once the month is over: $300 then $200 more (a $500 bonus)", rows.length === 2 && rows[0].amount + rows[1].amount === 500 && rows.some((r) => r.amount === 300), JSON.stringify(rows));
     sql(`update public.appointments set appt_date = (now() at time zone public.business_tz())::date + 30 where id = (select max(id) from public.appointments where lead_id = ${id})`);
-    const later = all(`select amount::float as amount from public.pay_bonuses(${lit(month)}, ${lit(today)}, ${RACHEL}) where plan = 'appt_monthly'`);
+    const later = all(`select amount::float as amount from public.pay_bonuses(${lit(month)}, ${lit(payTo)}, ${RACHEL}) where plan = 'appt_monthly'`);
     check("the fourth's date not passed yet: only the first tier so far", later.length === 1 && later[0].amount === 300, JSON.stringify(later));
     sql(`delete from public.appointments where lead_id = ${id}`);
   }
