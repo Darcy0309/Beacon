@@ -14,6 +14,8 @@ import { getLookups } from "@/lib/server/lookups";
 import { readListParams, pageInfo } from "@/lib/paging";
 
 export const dynamic = "force-dynamic";
+// A long list on the full database: its import (a server action on this page) can take minutes (Sean, Dec 2026).
+export const maxDuration = 300;
 
 const statusTone = { Complete: "emerald", Processing: "cyan", Failed: "rose" };
 

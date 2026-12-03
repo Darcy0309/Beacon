@@ -20,8 +20,10 @@ const LEAD_EFFECTS = new Set(["promote", "appointment", "confirm", "reschedule",
 
 const MAX_CSV_BYTES = MAX_IMPORT_MB * 1024 * 1024;
 // Leads per insert: each one is a round trip, and each is one statement the
-// database must finish inside its time limit.
-const IMPORT_CHUNK = 500;
+// database must finish inside its time limit (8 seconds): 500 at once on the
+// full database could run past it (Sean, Dec 2026). One that does is put in
+// again in smaller pieces (insertRows, below).
+const IMPORT_CHUNK = 250;
 // The most duplicates one import records as Deletions.
 const MAX_DROPPED = 20000;
 
@@ -359,13 +361,31 @@ export async function importLeadsCsv(prevState, formData) {
   const businessTz = (await supabase.rpc("business_tz")).data || "America/Phoenix";
   const childInserts = [];
 
-  // A chunk's insurance, notes or appointments: how many went in.
-  const insertChildren = async (table, list) => {
-    if (!list.length) return 0;
-    const { error: childError } = await supabase.from(table).insert(list);
-    if (childError) console.error(`[import] ${table} rows failed:`, childError.message);
-    return childError ? 0 : list.length;
+  // Why rows could not go in, and how many each: said with the result, not only in the server's log.
+  const failures = new Map();
+  /**
+   * Rows put in as one insert, or, when that fails, in halves, and so on down to one row at a time (Sean, Dec
+   * 2026: a list of 3,633 came in as its first 1,000 rows, another 500 short): an insert of 500 on the full
+   * database can run past its time limit, and one row that can't go in no longer takes the rest of its chunk
+   * with it. In order, so the file's order is kept. The rows inserted, each where its row was; null where one
+   * could not go in.
+   */
+  const insertRows = async (table, list, select) => {
+    if (!list.length) return [];
+    const query = supabase.from(table).insert(list);
+    const { data, error: insertError } = select ? await query.select(select) : await query;
+    if (!insertError) return select ? list.map((_, k) => data?.[k] ?? null) : list.map(() => true);
+    if (list.length === 1) {
+      const why = insertError?.message ?? "not saved";
+      console.error(`[import] ${table} row failed:`, why);
+      failures.set(why, (failures.get(why) ?? 0) + 1);
+      return [null];
+    }
+    const half = Math.ceil(list.length / 2);
+    return [...await insertRows(table, list.slice(0, half), select), ...await insertRows(table, list.slice(half), select)];
   };
+  // A chunk's insurance, notes or appointments: how many went in.
+  const insertChildren = async (table, list) => (await insertRows(table, list, null)).filter(Boolean).length;
 
   // Insert in chunks so a large list does not blow the request limit. Each
   // chunk returns its new ids, which the insurance and appointment rows hang
@@ -446,13 +466,9 @@ export async function importLeadsCsv(prevState, formData) {
       };
     });
 
-    const { data: inserted, error } = await supabase.from("leads").insert(payload).select("id, project_id, stage");
-    if (error || !inserted) {
-      console.error("[import] lead chunk failed:", error?.message);
-      errors += chunk.length;
-      continue;
-    }
-    imported += inserted.length;
+    const inserted = await insertRows("leads", payload, "id, project_id, stage");
+    errors += inserted.filter((r) => !r).length;
+    imported += inserted.filter(Boolean).length;
 
     // PostgREST returns the new rows in the order they were sent.
     const insuranceRows = [];
@@ -460,7 +476,7 @@ export async function importLeadsCsv(prevState, formData) {
     const noteRows = [];
     inserted.forEach((row, j) => {
       const source = chunk[j];
-      if (!source) return;
+      if (!source || !row) return;
       if (source.insurance) insuranceRows.push({ lead_id: row.id, ...source.insurance });
       if (source.notes?.internal_notes) noteRows.push({ lead_id: row.id, notes: source.notes.internal_notes });
       if (source.appointment || source.invalidAppt) {
@@ -506,7 +522,10 @@ export async function importLeadsCsv(prevState, formData) {
     appointments += appts;
   }
 
-  if (imported === 0 && parsed.length) return fail("No rows could be imported from that file.");
+  if (imported === 0 && parsed.length) {
+    const why = [...failures.keys()][0];
+    return fail(`No rows could be imported from that file.${why ? ` The database said: ${why}` : ""}`);
+  }
 
   // The duplicates left off, remembered as Deletions: a later list of this client's leaves those locations out.
   let deletions = 0;
@@ -559,5 +578,6 @@ export async function importLeadsCsv(prevState, formData) {
   const people = [...unknownPeople].sort((a, b) => b[1] - a[1]).map(([text, n]) => ({ text, n }));
   const carriers = [...unmatchedCarriers].sort((a, b) => b[1] - a[1]).slice(0, 50).map(([text, n]) => ({ text, n }));
   const carriersBlank = [...unmatchedCarriers.values()].reduce((sum, n) => sum + n, 0);
-  return ok({ toDbDev, dbDevProject: toDbDev ? feeder?.name : null, people, carriers, carriersBlank, imported, errors, details, appointments, noDateAppts, assigned, total: rows.length - 1 + duplicates, unknown, duplicates, deletions, removed: removedBefore, existing, others: onOthers, places });
+  const notSaved = [...failures].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([text, n]) => ({ text, n }));
+  return ok({ notSaved, toDbDev, dbDevProject: toDbDev ? feeder?.name : null, people, carriers, carriersBlank, imported, errors, details, appointments, noDateAppts, assigned, total: rows.length - 1 + duplicates, unknown, duplicates, deletions, removed: removedBefore, existing, others: onOthers, places });
 }
