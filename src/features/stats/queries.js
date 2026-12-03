@@ -1,10 +1,8 @@
-/** Client and project figures counted by call result, and the days a project's calendar has appointments. */
+/** Client and project figures counted by call result, and whose calendar is whose. */
 
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, weekdayOf } from "@/lib/dates";
 import { shapeStats } from "@/lib/lead-stats";
-import { readAll } from "@/lib/server/query-helpers";
 
 /**
  * A client's figures: `total` (each name once) and `byProject` (by project
@@ -55,41 +53,4 @@ export async function getCalendarScope({ clientId = null, projectId = null }) {
     return { ids: (ps ?? []).map((p) => p.id), label: `${c.name}: all projects`, shared: null };
   }
   return null;
-}
-
-/** The days from `from` to `to` with time blocked out on these projects' calendars: { "2026-10-22": "day" | "part" }. */
-export async function getBlockedDays({ projectIds, from, to }) {
-  if (!projectIds?.length) return {};
-  const supabase = await createClient();
-  // Read in pages: synced busy times from personal calendars can pass the API's 1,000-row cap.
-  const [data, profiles] = await Promise.all([
-    readAll((first, last) => supabase.from("calendar_blocks").select("starts_on, ends_on, start_time, weekdays")
-      .in("project_id", projectIds).lte("starts_on", to).gte("ends_on", from).order("starts_on").order("id").range(first, last)),
-    supabase.from("project_profiles").select("avoid_days").in("project_id", projectIds),
-  ]);
-  if (profiles.error) throw profiles.error;
-  const days = {};
-  for (const b of data) {
-    for (let d = b.starts_on < from ? from : b.starts_on; d <= b.ends_on && d <= to; d = addDays(d, 1)) {
-      // One kept every week: on its weekdays only.
-      if (b.weekdays?.length && !b.weekdays.map(Number).includes(weekdayOf(d))) continue;
-      days[d] = b.start_time ? days[d] ?? "part" : "day";
-    }
-  }
-  // And every week, the weekdays the client takes no appointments on (Project Info).
-  const avoid = new Set((profiles.data ?? []).flatMap((p) => p.avoid_days ?? []).map(Number));
-  if (avoid.size) for (let d = from; d <= to; d = addDays(d, 1)) if (avoid.has(weekdayOf(d))) days[d] = "day";
-  return days;
-}
-
-/** How many appointments (not invalid) each day from `from` to `to` has on these projects: { "2026-10-14": 2 }. */
-export async function getAppointmentDays({ projectIds, from, to }) {
-  if (!projectIds?.length) return {};
-  const supabase = await createClient();
-  const { data, error } = await supabase.from("appointments").select("appt_date")
-    .in("project_id", projectIds).is("invalid_at", null).gte("appt_date", from).lte("appt_date", to).limit(5000);
-  if (error) throw error;
-  const days = {};
-  for (const a of data ?? []) days[a.appt_date] = (days[a.appt_date] ?? 0) + 1;
-  return days;
 }

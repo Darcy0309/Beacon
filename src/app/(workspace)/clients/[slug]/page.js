@@ -14,12 +14,12 @@ import RowActions from "@/components/shared/row-actions";
 import { deleteCompany } from "@/features/clients/actions";
 import { getSalesReps } from "@/features/users/queries";
 import { getProjects } from "@/features/projects/queries";
-import { getAppointmentDays, getBlockedDays, getLeadStats } from "@/features/stats/queries";
-import CalendarTile from "@/features/stats/components/calendar-tile";
+import { getLeadStats } from "@/features/stats/queries";
+import CalendarSection from "@/features/calendar/components/calendar-section";
+import { otherParams } from "@/features/dashboard/views";
 import ConversionLines from "@/features/stats/components/conversion-lines";
-import { addMonths, monthEnd, monthStart } from "@/lib/dates";
 import { pctLabel, shapeStats, statsLine } from "@/lib/lead-stats";
-import { getBusinessToday } from "@/lib/server/business-day";
+import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
 import { getClientDashboard, getClientPipeline, getClientSales } from "@/features/dashboard/queries";
 import SalePipeline from "@/features/dashboard/components/sale-pipeline";
 import PaymentRemindersSwitch from "@/features/funding/components/payment-reminders-switch";
@@ -61,12 +61,11 @@ export default async function ClientProfile({ params, searchParams }) {
 
   const clientProjects = projects.filter((p) => p.clientId === c.id);
   const delivery = `leads-${slug}@signaturemktg.net`;
-  // The client calendar: every project's appointments together, last month to three months on.
-  const calendar = { first: addMonths(monthStart(today), -1), last: monthEnd(addMonths(monthStart(today), 3)) };
-  const [stats, days, blocked, results, pipeline, sales, removals] = await Promise.all([
+  // The client calendar: every project's appointments together. A lead project's calendar is its appointment project's:
+  // when that leaves one, time is blocked out and noted on it here.
+  const calendars = [...new Set(clientProjects.map((p) => p.raw?.appt_project_id ?? p.id))];
+  const [stats, results, pipeline, sales, removals] = await Promise.all([
     getLeadStats({ companyId: c.id }),
-    getAppointmentDays({ projectIds: clientProjects.map((p) => p.id), from: calendar.first, to: calendar.last }),
-    getBlockedDays({ projectIds: clientProjects.map((p) => p.id), from: calendar.first, to: calendar.last }),
     // As the client's own dashboard has them (Sean, Oct 2026): how their appointments turned out, and what is coming up.
     getClientDashboard({ companyId: c.id }).then((d) => d.results),
     getClientPipeline({ months: up, companyId: c.id }),
@@ -97,7 +96,7 @@ export default async function ClientProfile({ params, searchParams }) {
   // As the client's own dashboard has them (Sean, Oct 2026): how their appointments turned out, and what is coming up.
   const clientTiles = [
     resultsTile(results),
-    pipelineTile(pipeline, <PeriodSwitch param="up" current={String(up)} params={{}} options={PIPELINE_PERIODS} base={`/clients/${slug}`} />),
+    pipelineTile(pipeline, <PeriodSwitch param="up" current={String(up)} params={otherParams(sp, "up")} options={PIPELINE_PERIODS} base={`/clients/${slug}`} />),
   ];
 
   return (
@@ -156,8 +155,6 @@ export default async function ClientProfile({ params, searchParams }) {
           {tiles.map((t, i) => (
             <StatTile key={t.label} {...t} className="animate-pop-in" style={{ animationDelay: `${i * 60}ms` }} />
           ))}
-          <CalendarTile label="Client Calendar" days={days} blocked={blocked} today={today} first={calendar.first} last={calendar.last} query={`client=${c.id}`}
-            compact className="animate-pop-in" style={{ animationDelay: "180ms" }} />
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-client-own-tiles>
@@ -165,6 +162,10 @@ export default async function ClientProfile({ params, searchParams }) {
             <StatTile key={t.label} {...t} className="animate-pop-in" style={{ animationDelay: `${240 + i * 60}ms` }} />
           ))}
         </div>
+        {/* The whole calendar (Sean, Dec 2026), as a project's page has it. */}
+        <CalendarSection kind="client" label="Client Calendar" base={`/clients/${slug}`} query={`client=${c.id}`} ids={clientProjects.map((p) => p.id)} calendarId={calendars.length === 1 ? calendars[0] : null}
+          note={clientProjects.length === 1 ? "Its one project's appointments." : "Every project's appointments together."}
+          today={today} timeZone={await getBusinessTimeZone()} params={otherParams(sp, "cv", "cd")} cv={sp?.cv} cd={sp?.cd} />
         {/* Its projects near the top, before the Sale Pipeline (client, Nov 2026). */}
         <Card data-client-projects>
           <SectionHeader label="Projects" icon={FolderKanban} href="/projects" action="All projects" />

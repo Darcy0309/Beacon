@@ -55,26 +55,33 @@ try {
   section("The client's page");
   await admin.go(`/clients/${slug}`, 5000);
   const labels = await until(() => admin.ev(`[...document.querySelectorAll('[data-panel] .stat-label')].map((e) => e.textContent.trim())`).then((l) => l.length >= 4 && l));
-  check("Leads, Appointments, Conversions and a Client Calendar (no Active Leads, no Campaigns); then the client's own Appointment Results and Upcoming Pipeline",
-    JSON.stringify(labels) === JSON.stringify(["Leads", "Appointments", "Conversions", "Client Calendar", "Appointment Results", "Upcoming Pipeline"]), JSON.stringify(labels));
+  check("Leads, Appointments, Conversions, no small calendar (no Active Leads, no Campaigns); then the client's own Appointment Results and Upcoming Pipeline",
+    JSON.stringify(labels) === JSON.stringify(["Leads", "Appointments", "Conversions", "Appointment Results", "Upcoming Pipeline"]), JSON.stringify(labels));
   check("Leads: the names at the appointment stage, active and resolved", Boolean(await until(async () => /Leads 4 1 active · 3 resolved/i.test((await tile(admin, "Leads")) ?? ""))), await tile(admin, "Leads"));
   check("Appointments: by call result, the invalid apart", /Appointments 1 1 invalid/i.test((await tile(admin, "Appointments")) ?? ""), await tile(admin, "Appointments"));
   const conv = await tile(admin, "Conversions");
   check("Conversions: names to leads, leads to appointments, and what they are counted from",
     /50% of names became leads/i.test(conv) && /50% of leads became appointments/i.test(conv) && /8 names · 4 leads developed · 2 appointments/.test(conv), conv);
-  check("the calendar marks today's appointment", (await admin.ev(`document.querySelector('[data-calendar-tile] [data-tile-day="${today}"]')?.dataset.count`)) === "1");
+  check("the whole Client Calendar, today's appointment by name (Sean, Dec 2026)", (await admin.ev(`[...document.querySelectorAll('[data-client-calendar] [data-day-name]')].map((e) => e.textContent.trim()).join()`)) === `${TAG} sent Appointment`,
+    await admin.ev(`document.querySelector('[data-client-calendar]')?.innerText.slice(0, 400)`));
   const rows = await admin.ev(`[...document.querySelectorAll('[data-client-project]')].map((r) => r.innerText.replace(/\\s+/g, ' '))`);
   const dbdvRow = rows.find((r) => r.includes(`${TAG} DBDev`)) ?? "";
   check("each project's figures run across its row", /8 names/.test(dbdvRow) && /3 left to call/.test(dbdvRow) && /4 leads \(1 active, 3 resolved\)/.test(dbdvRow) && /1 appointment, 1 invalid/.test(dbdvRow) && /50% names to leads/.test(dbdvRow), dbdvRow);
   check("…with its start and end dates by the status", /Jan 28, 2026 – Dec 31, 2026 ACTIVE/i.test(dbdvRow), dbdvRow);
-  await admin.click(`[data-calendar-tile] [data-tile-day="${today}"]`);
-  check("a day opens the calendar, kept to this client",
+  await admin.click('[data-client-calendar] a[aria-label="Next month"]');
+  check("another month, still on the client's page", Boolean(await until(async () => /\/clients\/.*cd=/.test(await admin.url()))), await admin.url());
+  await admin.go(`/clients/${slug}`, 5000);
+  await admin.click("[data-client-calendar] [data-open-calendar]");
+  check("Open: the full calendar, kept to this client",
     Boolean(await until(async () => (await admin.url()).includes(`client=${company}`) && /all projects/.test((await admin.ev(`document.querySelector('[data-calendar-scope]')?.innerText`)) ?? ""))), await admin.url());
   check("…with its appointment, and no other client's", await admin.ev(`document.body.innerText.includes(${JSON.stringify(`${TAG} sent Appointment`)})`) && /1 appointment(?!s)/.test(await admin.ev(`document.querySelector('header, [data-topbar]')?.innerText ?? document.body.innerText`)));
 
   section("The client's calendar, opened in full");
-  check("the tile marks the day blocked out", (await admin.go(`/clients/${slug}`, 5000), Boolean(await until(() => admin.ev(`document.querySelector('[data-calendar-tile] [data-tile-day="${today}"]')?.dataset.blocked === 'day'`)))));
-  await admin.click("[data-calendar-tile] [data-open-calendar]");
+  check("the client's page shades the day blocked out", (await admin.go(`/clients/${slug}`, 5000), Boolean(await until(() => admin.ev(`!!document.querySelector('[data-client-calendar] [data-blocked="day"]')`)))));
+  if (process.env.SHOT) { await admin.ev("document.querySelector('[data-client-calendar]').scrollIntoView()"); await admin.ev("scrollBy(0, -80)"); await admin.screenshot(process.env.SHOT); }
+  const apart = await admin.ev(`(() => { const n = document.querySelector('[data-client-calendar] [data-calendar-note]').getBoundingClientRect(); const b = document.querySelector('[data-client-calendar] [data-block]').getBoundingClientRect(); return b.left >= n.right || b.top >= n.bottom; })()`);
+  check("…its tag clear of the words beside it", apart);
+  await admin.click("[data-client-calendar] [data-open-calendar]");
   const blockedCells = () => admin.ev(`[...document.querySelectorAll('button[data-blocked]')].map((b) => b.dataset.blocked + ':' + b.querySelector('span span')?.textContent.trim())`);
   check("“Open” shows the month with the same day blocked out, and no other client's",
     Boolean(await until(async () => (await admin.url()).includes(`client=${company}`) && JSON.stringify(await blockedCells()) === JSON.stringify([`day:${Number(today.slice(8))}`]))), JSON.stringify(await blockedCells()));

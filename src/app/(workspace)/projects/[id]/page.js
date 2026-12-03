@@ -48,7 +48,7 @@ import ClientAppointments from "@/features/appointments/components/client-appoin
 import { getPayRules } from "@/features/pay/queries";
 import { specialPayLabel } from "@/lib/pay";
 import { getCalendarScope, getLeadStats, getResultBreakdown } from "@/features/stats/queries";
-import ProjectCalendarSection from "@/features/calendar/components/project-calendar-section";
+import CalendarSection from "@/features/calendar/components/calendar-section";
 import ClearList from "@/features/projects/components/clear-list";
 import ConversionLines from "@/features/stats/components/conversion-lines";
 import ResultBreakdown from "@/features/stats/components/result-breakdown";
@@ -279,7 +279,9 @@ export default async function ProjectDetail({ params, searchParams }) {
         <ResultBreakdown rows={results} type={p.type} />
 
         {/* The whole calendar (Sean, Dec 2026), in place of a small one that only counted. */}
-        <ProjectCalendarSection projectId={pid} scope={scope} today={today} timeZone={await getBusinessTimeZone()} params={otherParams(sp, "cv", "cd")} cv={sp?.cv} cd={sp?.cd} />
+        <CalendarSection kind="project" label="Project Calendar" base={`/projects/${pid}`} query={`project=${pid}`} ids={scope?.ids ?? [pid]} calendarId={scope?.ids?.[0] ?? pid}
+          note={scope?.shared ? `Shared with ${scope.label}, where this project's appointments go.` : "Only this project's appointments."}
+          today={today} timeZone={await getBusinessTimeZone()} params={otherParams(sp, "cv", "cd")} cv={sp?.cv} cd={sp?.cd} />
         </div>
 
         {bestTimes ? <ProjectBestTimes projectId={p.id} data={bestTimes} /> : null}
