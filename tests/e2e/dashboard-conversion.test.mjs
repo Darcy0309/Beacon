@@ -63,6 +63,9 @@ try {
   check("over the tiles, Rachel chosen", (await until(() => admin.ev(`document.querySelector('[data-tile-rep] [data-param="tr"]')?.textContent.trim() ?? null`))) === "Rachel Colestock");
   const clients = await tile("Active Clients");
   check("Active Clients: hers only", clients?.value === "1" && clients.text.includes("Their clients"), JSON.stringify(clients));
+  // A bar a client, named (Sean, Dec 2026: "What clients are they?").
+  const bars = await admin.ev(`(() => { const t = [...document.querySelectorAll('[data-panel]')].find((p) => p.querySelector('.stat-label')?.textContent.trim().toLowerCase() === 'active clients'); const c = t?.querySelector('[data-report-chart]'); return c ? { caption: c.querySelector('[data-chart-caption]')?.textContent ?? null, bars: c.querySelectorAll('[data-tip]').length, labels: [...c.querySelectorAll('[data-tip] ~ *, [data-point-label]')].length } : null; })()`);
+  check("…a bar a client, under the caption that says so", /Names loaded, by client/.test(bars?.caption ?? "") && bars.bars === 1, JSON.stringify(bars));
   check("Leads and Appointments: on her clients", (await tile("Leads"))?.text.includes("On their clients") && (await tile("Appointments"))?.text.includes("On their clients"));
   await admin.go(`/?rm=1&ry=${year}`, 8000);
   const all = await until(async () => { const t = await tile("Conversion Rate"); return t?.value ? t : null; }, { timeout: 20000 });

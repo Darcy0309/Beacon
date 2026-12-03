@@ -158,12 +158,16 @@ export async function getTeamTiles({ today, ranges, rep = null, campaign = null 
   const hourly = (r) => (r.from === r.to ? withCampaign(supabase.rpc("production_hours", { p_day: r.from, ...(rep ? { p_rep: rep } : {}) }), campaign) : Promise.resolve({ data: null }));
   // Active Clients: a Sales Rep's, or a campaign type's (every Sales Rep's), counted apart.
   const filtered = Boolean(rep || (campaign && campaign.value !== "all"));
-  const [leads, appts, leadHours, apptHours, clients, repStats, repRows, ofCampaign] = await Promise.all([report(ranges.leads), report(ranges.appts), hourly(ranges.leads), hourly(ranges.appts),
+  const [leads, appts, leadHours, apptHours, clients, repStats, repRows, ofCampaign, byClient] = await Promise.all([report(ranges.leads), report(ranges.appts), hourly(ranges.leads), hourly(ranges.appts),
     rep ? supabase.from("companies").select("id").eq("sales_rep_id", rep) : Promise.resolve({ data: null }),
     filtered ? withCampaign(supabase.rpc("rep_client_stats", { p_rep: rep }), campaign) : Promise.resolve({ data: null }),
     // The Sales Reps to choose from: those who have clients.
     supabase.from("companies").select("sales_rep:users!companies_sales_rep_id_fkey(id, first_name, last_name)").not("sales_rep_id", "is", null).is("deleted_at", null),
-    campaignCompanies(campaign?.value)]);
+    campaignCompanies(campaign?.value),
+    // Active Clients, a bar a client (Sean, Dec 2026): each named, with the names on its projects.
+    withCampaign(supabase.rpc("active_client_names", rep ? { p_rep: rep } : {}), campaign)]);
+  // Before its migration (20270323): as it was, a bar a project.
+  if (byClient.error && byClient.error.code !== "PGRST202") throw byClient.error;
   for (const r of [leads, appts, leadHours, apptHours, clients, repStats, repRows]) if (r.error) throw r.error;
   const reps = [...new Map((repRows.data ?? []).map((c) => one(c.sales_rep)).filter(Boolean)
     .map((u) => [u.id, { id: u.id, name: [u.first_name, u.last_name].filter(Boolean).join(" ") || `User ${u.id}` }])).values()]
@@ -177,7 +181,9 @@ export async function getTeamTiles({ today, ranges, rep = null, campaign = null 
     leads: tallyOf(keep(leads.data), "leads", ranges.leads, today, leadHours.data),
     appts: tallyOf(keep(appts.data), "appointments", ranges.appts, today, apptHours.data),
     // Their clients, for Active Clients: how many are active, and each project's leads.
-    clients: repStats.data ? { active: Number(repStats.data.active_clients ?? 0), projectLeads: repStats.data.project_leads ?? [] } : null,
+    clients: byClient.data
+      ? { active: Number(byClient.data.active ?? 0), byClient: (byClient.data.clients ?? []).map((c) => ({ id: c.id, name: c.name, names: Number(c.names) })) }
+      : repStats.data ? { active: Number(repStats.data.active_clients ?? 0), projectLeads: repStats.data.project_leads ?? [] } : null,
     reps,
   };
 }

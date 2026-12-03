@@ -353,9 +353,7 @@ export default async function Dashboard({ searchParams }) {
         ? { label: "My Appointments", value: String(mine?.appts ?? 0),
             note: `${mine?.leads ?? 0} leads assigned to me`,
             icon: UserCheck, accent: "var(--neon-violet)", series: s.series.appts, seriesLabels: weekLabels }
-        : { label: "Active Clients", value: String(team?.clients ? team.clients.active : s.activeClients),
-            note: team?.clients ? "Their clients · leads per campaign" : "Leads per campaign",
-            icon: Users, accent: "var(--neon-violet)", series: team?.clients ? team.clients.projectLeads : s.series.clients, seriesCaption: "Each bar: a campaign's leads" },
+        : activeClientsTile(team?.clients, s, Boolean(team?.rep)),
       team?.conversion ? conversionTile(team, sp) : { label: "Conversion Rate", value: `${s.conversion}%`,
         note: `${s.apptToday} booked today`,
         icon: Percent, accent: "var(--neon-amber)", series: s.series.conversion, seriesLabels: weekLabels },
@@ -689,5 +687,27 @@ function conversionTile(team, sp) {
           options={[team.thisYear + 1, team.thisYear, team.thisYear - 1, team.thisYear - 2].map((y) => [y, String(y)])} />
       </span>
     ),
+  };
+}
+
+/**
+ * Active Clients (Sean, Dec 2026: "What clients are they?… if I hover over one, it says the name of the client"): how many,
+ * and a bar a client, the most names first, each named on hover (a tile is too narrow to name each under it). Before its migration, or for a
+ * dashboard without the team's figures: a bar a project, as it was.
+ */
+function activeClientsTile(clients, s, theirs) {
+  const base = { label: "Active Clients", icon: Users, accent: "var(--neon-violet)" };
+  if (!clients?.byClient) {
+    return { ...base, value: String(clients ? clients.active : s.activeClients), note: clients ? "Their clients · leads per campaign" : "Leads per campaign",
+      series: clients ? clients.projectLeads : s.series.clients, seriesCaption: "Each bar: a campaign's leads" };
+  }
+  const withNames = clients.byClient.filter((c) => c.names > 0);
+  const top = withNames.slice(0, 8);
+  return {
+    ...base, value: String(clients.active),
+    note: `${theirs ? "Their clients · " : ""}${withNames.reduce((n, c) => n + c.names, 0).toLocaleString()} names on their campaigns`,
+    series: top.map((c) => c.names),
+    seriesTitles: top.map((c) => c.name), seriesNames: top.map(() => "Names"),
+    seriesCaption: withNames.length > top.length ? `Names loaded, by client · top ${top.length}` : "Names loaded, by client",
   };
 }

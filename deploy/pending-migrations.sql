@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-01: 32 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-01: 33 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -3023,6 +3023,47 @@ begin
       'Keep the note for the client under 2,000 characters', 'Keep the note for the client under 10,000 characters');
   end loop;
 end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270323100000_active_client_names.sql
+-- ==============================================================================================================
+
+-- The admin dashboard's Active Clients tile, a bar a client (Sean, Dec 2026: "Active clients 9540… What clients are they?
+-- And why are they over here?… if I hover over one, it says the name of the client"). It drew a bar for every project,
+-- in the order they were made, with nothing to say whose.
+--
+--   active_client_names(rep)   { active, clients: [{ id, name, names }] }: the active clients (a Sales Rep's; the campaign
+--                              type chosen, as the dashboard's other figures are), each with the names on its projects,
+--                              the most first. Administrators only.
+--
+-- Safe to run more than once.
+
+create or replace function public.active_client_names(p_rep bigint default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_cos bigint[] := public.campaign_companies();
+begin
+  if not public.is_admin() then
+    raise exception 'For administrators' using errcode = '42501';
+  end if;
+  return (
+    with c as (
+      select co.id, co.name,
+             (select count(*) from public.leads l join public.projects p on p.id = l.project_id
+               where p.company_id = co.id and p.deleted_at is null and l.deleted_at is null) as names
+        from public.companies co
+       where co.status = 'active' and co.deleted_at is null
+         and (p_rep is null or co.sales_rep_id = p_rep) and (v_cos is null or co.id = any(v_cos))
+    )
+    select jsonb_build_object('active', count(*),
+      'clients', coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'names', c.names) order by c.names desc, c.name), '[]'::jsonb))
+      from c);
+end $$;
+revoke execute on function public.active_client_names(bigint) from public, anon;
+grant execute on function public.active_client_names(bigint) to authenticated;
 
 notify pgrst, 'reload schema';
 
