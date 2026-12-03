@@ -81,7 +81,7 @@ function toApptView(a, today = null) {
 }
 
 /** Every appointment between two ISO days, inclusive, in date and time order. */
-async function fetchAppointments({ from, to, projectIds = null, userId = null } = {}) {
+async function fetchAppointments({ from, to, projectIds = null, userId = null, followedBy = null } = {}) {
   // A calendar of no projects (a client with none yet) is empty, not everyone's.
   if (projectIds && !projectIds.length) return [];
   const [supabase, today] = await Promise.all([createClient(), getBusinessToday()]);
@@ -95,6 +95,9 @@ async function fetchAppointments({ from, to, projectIds = null, userId = null } 
     if (projectIds) q = q.in("project_id", projectIds);
     // Those one manager set (the Appointments page's Manager filter).
     if (userId) q = q.eq("user_id", Number(userId));
+    // A manager's own (Sean, Dec 2026: "only the appointments… that apply to him"): the ones they follow up, set by
+    // them or handed over to them, as their dashboard's calendar has them.
+    if (followedBy) q = q.or(`follow_up_user_id.eq.${Number(followedBy)},and(follow_up_user_id.is.null,user_id.eq.${Number(followedBy)})`);
     return q;
   });
   return rows
@@ -131,18 +134,18 @@ export async function getWeekAppointments({ projectIds = null, userId = null } =
  * Appointments between two ISO days, inclusive — what the calendar's day and
  * week views render. `byDate` keys the same rows by "YYYY-MM-DD".
  */
-export async function getCalendarRange(from, to, projectIds = null) {
-  const rows = await fetchAppointments({ from, to, projectIds });
+export async function getCalendarRange(from, to, projectIds = null, { followedBy = null } = {}) {
+  const rows = await fetchAppointments({ from, to, projectIds, followedBy });
   const byDate = {};
   for (const a of rows) (byDate[a.date] ||= []).push(a);
   return { rows, byDate, count: rows.length };
 }
 
 /** A calendar month keyed by day-of-month. */
-export async function getCalendarMonth(year, month /* 0-indexed */, projectIds = null) {
+export async function getCalendarMonth(year, month /* 0-indexed */, projectIds = null, { followedBy = null } = {}) {
   const first = new Date(Date.UTC(year, month, 1));
   const last = new Date(Date.UTC(year, month + 1, 0));
-  const rows = await fetchAppointments({ from: isoDay(first), to: isoDay(last), projectIds });
+  const rows = await fetchAppointments({ from: isoDay(first), to: isoDay(last), projectIds, followedBy });
 
   const byDay = {};
   for (const a of rows) {

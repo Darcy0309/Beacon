@@ -55,6 +55,9 @@ export default async function CalendarPage({ searchParams }) {
   const repQ = !staff || scope ? "" : sp?.rep === "all" ? "rep=all&" : id(sp?.rep) ? `rep=${id(sp.rep)}&` : "";
   const only = scope ? (id(sp?.project) ? `project=${id(sp.project)}&` : `client=${id(sp.client)}&`) : repQ;
   const projectIds = scope?.ids ?? (repProjects ? (repProjects.length ? repProjects : [0]) : null);
+  // An account manager's or agent's own (Sean, Dec 2026: "only the appointments and reminders and stuff that apply to
+  // him… 20 per day… that don't apply to him"): the ones they follow up, until they pick a project's calendar.
+  const mineOnly = staff && me.role !== "admin" && !scope;
   // The project calendars to pick from: the rep's, when one is chosen.
   const calendars = repProjects ? allCalendars.filter((c) => repProjects.includes(Number(c.value))) : allCalendars;
 
@@ -77,7 +80,7 @@ export default async function CalendarPage({ searchParams }) {
     openId ? getProjectCalendar({ projectId: openId, from: monthGrid(shown.from)[0], to: shown.to }) : null,
     openId ? getMyCalendarFeed(openId) : null,
     togetherIds?.length ? getBlocksAcross({ projectIds: togetherIds, from: monthGrid(shown.from)[0], to: shown.to }) : null,
-    view === "month" ? getCalendarMonth(year, month, projectIds) : getCalendarRange(rangeStart, rangeEnd, projectIds),
+    view === "month" ? getCalendarMonth(year, month, projectIds, { followedBy: mineOnly ? me.id : null }) : getCalendarRange(rangeStart, rangeEnd, projectIds, { followedBy: mineOnly ? me.id : null }),
     // Notes on the times of several calendars shown together, as their blocked time.
     togetherIds?.length ? getNotesAcross({ projectIds: togetherIds, from: monthGrid(shown.from)[0], to: shown.to }) : null,
   ]);
@@ -107,7 +110,7 @@ export default async function CalendarPage({ searchParams }) {
                 clears={["a"]} />
             ) : null}
             {calendars.length ? (
-              <ParamSelect name="project" label="Project calendar" placeholder="Every calendar" value={id(sp?.project) ? String(openId ?? "") : ""} options={calendars} clears={["client", "a"]} />
+              <ParamSelect name="project" label="Project calendar" placeholder={mineOnly ? "My appointments" : "Every calendar"} value={id(sp?.project) ? String(openId ?? "") : ""} options={calendars} clears={["client", "a"]} />
             ) : null}
             {scope && !id(sp?.project) ? (
               <span className="flex items-center gap-3 text-sm" data-calendar-scope>
@@ -123,6 +126,8 @@ export default async function CalendarPage({ searchParams }) {
               </BlockedTime>
             ) : together ? (
               <BlockedTime blocks={upcoming} today={today} />
+            ) : mineOnly ? (
+              <span className="text-xs text-muted-foreground" data-calendar-mine>The appointments you set, and any handed to you. Choose a project to see all of its.</span>
             ) : calendars.length ? (
               <span className="text-xs text-muted-foreground">Choose a project to see and block out time on its calendar.</span>
             ) : null}
