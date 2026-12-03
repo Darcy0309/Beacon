@@ -169,6 +169,8 @@ check("the template has Drivers and XMOD after Autos, before Sales Volume",
     JSON.stringify(["Sean Fitzgerald", "sean  fitzgerald", "Fitzgerald, Sean", "Mike P", "mike@x.test", "Nobody Here", ""].map(who)) === JSON.stringify([2, 2, 2, 3, 3, null, null]));
   check("…a short form two people share finds neither", who("S Fox") === null && who("Sam F") === 9);
   check("…the old system's team before the name (Appts-Mike Preston) taken off", who("Appts-Mike Preston") === 3 && who("DBDV - Sean Fitzgerald") === 2);
+  check("…whatever dash a spreadsheet leaves, or none (Dec 2026)", ["Appts–Mike Preston", "Appts—Mike Preston", "Appts‑Mike Preston", "Appts_Mike Preston", "Appts Mike Preston", " APPTS -  mike preston"].every((n) => who(n) === 3));
+  check("…and no one for a name that isn't ours", who("Appts-Nobody Here") === null && who("Appts") === null);
   check("a day given as noon in Arizona: the same day in every US time zone", dayAt("2025-03-14") === "2025-03-14T19:00:00Z" && dayAt(null) === null);
 }
 

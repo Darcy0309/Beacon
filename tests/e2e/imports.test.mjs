@@ -66,15 +66,16 @@ sql(`insert into public.client_removals (company_id, reason, source, company_nam
 const sg = (name) => sql(`select coalesce(contact_name, '') || '|' || coalesce(contact2_name, '') || '|' || coalesce(address, '') || '|' || coalesce(city, '') || '|' || coalesce(phone, '')
   || '|' || coalesce(fax, '') || '|' || coalesce(sales_volume, '') || '|' || coalesce(ein, '') from public.leads where company_name = ${lit(`${TAG} ${name}`)} order by id`);
 
-// The old system's history (Sean, Nov 2026): when each lead was developed and its appointment set, and by whom.
+// The old system's history (Sean, Nov 2026): when each lead was developed and its appointment set, and by whom: its
+// Appt_Rep has the team before the name ("Appts-David Bishop", Dec 2026), with whatever dash the file came out with.
 const apptProject = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Appts`)}, ${company},
   (select id from public.project_types where code = 'APPT'), 1) returning id`));
 const historyFile = path.join(path.dirname(file), "history.csv");
-writeFileSync(historyFile, ["Company,Phone,Call Result Appt,Date Developed,Developed By,Appt Create Date,Set By,Appointment Date,Appointment Time",
-  `"${TAG} Hist A",602-555-0201,Appointment,3/14/2025,Sean Fitzgerald,04/02/2025,Rachel Colestock,4/20/2025`,
+writeFileSync(historyFile, ["Company,Phone,Call Result Appt,Date Developed,Developed By,Appt Create Date,Appt_Rep,Appointment Date,Appointment Time",
+  `"${TAG} Hist A",602-555-0201,Appointment,3/14/2025,Sean Fitzgerald,04/02/2025,Appts-Rachel Colestock,4/20/2025`,
   `"${TAG} Hist B",602-555-0202,Lead-No Contact,5/1/2025,Nobody Known,,,`,
   // Marked invalid in the old system, which clears its set date: dated by its appointment's.
-  `"${TAG} Hist C",602-555-0203,Appointment-Invalid,5/2/2025,Sean Fitzgerald,,Rachel Colestock,6/10/2025`,
+  `"${TAG} Hist C",602-555-0203,Appointment-Invalid,5/2/2025,Sean Fitzgerald,,Appts–Rachel Colestock,6/10/2025`,
   // The old system's appointment results (Sean, Nov 2026): one with no appointment date is no appointment;
   // "-$Appointment" and "-$Survey Appointment" were its invalid ones.
   `"${TAG} Hist D",801-255-5439,Appt From X-Date,5/3/2025,Sean Fitzgerald,,,`,

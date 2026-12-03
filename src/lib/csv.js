@@ -292,9 +292,11 @@ export function staffMatcher(users) {
     put(key(u.email), u.id);
   }
   return (name) => {
-    // The old system's appointment setters carry their team before the name ("Appts-David Bishop", Nov 2026).
-    const k = key(String(name ?? "").replace(/^\s*(appts?|appointments?|dbdv|dbdev|xd)\s*[-:]\s*/i, ""));
-    return k && !clash.has(k) ? index.get(k) ?? null : null;
+    // The old system's appointment setters carry their team before the name ("Appts-David Bishop", Nov 2026), with
+    // whatever dash a spreadsheet leaves, or none (Sean, Dec 2026). As written first: the team's word may be a name.
+    const find = (k) => (k && !clash.has(k) ? index.get(k) ?? null : null);
+    const whole = key(name);
+    return find(whole) ?? find(whole.replace(/^(appts?|appointments?|dbdv|dbdev|xd) /, ""));
   };
 }
 
