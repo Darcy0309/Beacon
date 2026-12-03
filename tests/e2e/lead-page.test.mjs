@@ -218,6 +218,8 @@ try {
   check("…with the day's note at its time, before the blocked hours", /Note · 9:00 AM · Owner prefers mornings[\s\S]*Blocked · 10:00 AM/.test(told ?? ""), told);
   check("…and the Call Result panel carries on", !(await sean.ev(`!!document.querySelector('[data-part-error]')`)));
   await shot("picker-calendar");
+  // The picker settled: it grows as the day's details show under it.
+  await sleep(500);
   await sean.mouseClick(`[data-iso="${tomorrow}"]`);
   check("choosing that day puts it in the field", Boolean(await until(() => sean.ev(`document.querySelector('input[name="appt_date"]')?.value === ${JSON.stringify(tomorrow)}`))));
   check("…with the panel still there to save from", (await sean.ev(`!!document.querySelector('input[aria-label="Appointment date"]') && !document.querySelector('[data-part-error]')`)) === true);
