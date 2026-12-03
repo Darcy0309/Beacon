@@ -104,7 +104,14 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
   // their work and not changed based on who might make a change to the record"): the manager who set its appointment,
   // else who developed the lead; only without either, whoever made the call that sent it, else who holds the name.
   const staffOf = (u) => (u && u.role !== "client" ? u : null);
-  const rep = staffOf(one(appt?.setter)) ?? staffOf(one(lead.developer)) ?? one(call?.user) ?? one(lead.assigned);
+  let rep = staffOf(one(appt?.setter)) ?? staffOf(one(lead.developer));
+  // Neither known (an old list's name not matched to ours): the manager who last worked it, before an administrator
+  // who changed the record since.
+  if (!rep) {
+    const { data: worked } = await admin.from("call_records").select("user:users!inner(first_name, last_name, email, role)")
+      .eq("lead_id", leadId).in("user.role", ["manager", "agent"]).order("call_date", { ascending: false }).limit(1);
+    rep = one(worked?.[0]?.user) ?? one(call?.user) ?? one(lead.assigned);
+  }
   const address = [lead.address, [lead.city, lead.state, lead.zip].filter(Boolean).join(" ")].filter(Boolean);
 
   const sheet = {

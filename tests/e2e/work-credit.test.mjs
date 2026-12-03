@@ -55,6 +55,19 @@ try {
   check("…Account manager: Sean Fitzgerald", /Account manager[\s\S]{0,200}Sean Fitzgerald/.test(body) && !/Account manager[\s\S]{0,200}Darcy/.test(body),
     (body.match(/Account manager[\s\S]{0,200}/)?.[0] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
 
+  section("Its setter not known (an old list's name not matched): the manager who worked it, not the administrator");
+  const MIKE = id("mike@beacon.test");
+  sql(`update public.appointments set user_id = null where lead_id = ${LEAD}`);
+  // Mike confirmed it; the administrator's save (above) came after.
+  sql(`insert into public.call_records (lead_id, project_id, user_id, call_date, result_id, call_result, stage)
+    values (${LEAD}, ${P}, ${MIKE}, now() - interval '5 hours', ${confirmed}, 'Appointment-Confirmed', 'appt')`);
+  const sentBefore = mail.messages.length;
+  await admin.click("[data-resend-delivery]");
+  const again = await until(() => mail.messages[sentBefore] ?? null, { timeout: 15000 });
+  const line = (again ? plain(again) : "").match(/Account manager[\s\S]{0,200}/)?.[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") ?? "";
+  check("…Account manager: Mike Preston", /Account manager:? ?Mike Preston/.test(line), line);
+  sql(`update public.appointments set user_id = ${SEAN} where lead_id = ${LEAD}`);
+
   section("The dec sheet, marked by the administrator, pays the manager");
   await admin.go(`/leads/${LEAD}?tab=files`, 6000);
   await until(() => admin.ev(`!!document.querySelector('[data-dec-sheet-box]')`));
