@@ -204,6 +204,15 @@ export function removalMatcher(entries) {
   };
 }
 
+/**
+ * A business name's most telling word, to look for names like it (a referral added by hand): its longest word,
+ * not "Inc" or "The", in lower case letters and digits. "Delta Door & Components LLC" is "components".
+ */
+export function referralWord(v) {
+  const words = String(v ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !SUFFIXES.has(w) && w !== "and");
+  return words.sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
 /** The reasons a name is on a client's list, as said. */
 export const REMOVAL_REASONS = [
   { value: "deletion", label: "Deletion" },

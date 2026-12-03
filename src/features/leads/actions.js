@@ -4,7 +4,7 @@
 
 import { customFromForm } from "@/lib/campaign-types";
 import { revalidatePath } from "next/cache";
-import { check, fail, idFrom, logActivity, n, ok, onlySubmitted, removeRecord, s } from "@/lib/server/action-helpers";
+import { check, currentAppUser, fail, idFrom, logActivity, n, ok, onlySubmitted, removeRecord, s } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { getLead } from "@/features/leads/queries";
 import { normalizeEin, normalizeState } from "@/lib/csv";
@@ -13,6 +13,7 @@ import { POLICY_LINES } from "@/lib/coverage";
 import { AUTO_TYPES } from "@/lib/business";
 import { sicCode } from "@/lib/sic";
 import { formatPhone } from "@/lib/format";
+import { nameKey, phoneKey, reasonLabel, referralWord, removalMatcher } from "@/lib/dedupe";
 
 const AUTO_TYPE_KEYS = new Set(AUTO_TYPES.map(([k]) => k));
 
@@ -143,6 +144,89 @@ export async function createLead(prevState, formData) {
   revalidatePath("/leads");
   revalidatePath("/");
   return ok(data);
+}
+
+/**
+ * A referral (Sean, Dec 2026: "a prospect will give them a referral for another business and they can add the
+ * record, they get paid for the new lead, and we bill the client for it"): a manager adds one name to a project
+ * they work, from its call list. It goes on their own list there, as an imported name would, and is paid and
+ * billed as any other when they save Lead (or an Appointment) on it. Not when it is already on the client's
+ * lists (the project, its appointment project and that one's other lead projects), nor on its removal list.
+ */
+export async function addReferral(prevState, formData) {
+  const projectId = idFrom(formData, "project_id");
+  if (!projectId) return fail("Missing project.");
+  const { failed } = check(formData, schemas.lead);
+  if (failed) return failed;
+
+  const supabase = await createClient();
+  const me = await currentAppUser(supabase);
+  if (!me || !["admin", "manager"].includes(me.role)) return fail("Only managers can add a referral.");
+  // One of the projects they work (My Projects), as its call list is.
+  const { data: mine, error: notMine } = await supabase.rpc("work_projects", { p_project_id: projectId });
+  if (notMine) return fail(notMine);
+  if (!(mine ?? []).some((p) => Number(p.id) === projectId)) return fail("That project isn't one of yours.");
+
+  const { data: project } = await supabase.from("projects")
+    .select("id, name, company_id, appt_project_id, company:companies(name), type:project_types(code)").eq("id", projectId).maybeSingle();
+  if (!project) return fail("That project no longer exists.");
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  const lead = leadPayload(formData);
+  const values = Object.fromEntries([...formData.entries()].filter(([, v]) => typeof v === "string"));
+
+  // Already there? Only the names like it are read: its phone's digits, or its name's most telling word.
+  const digits = phoneKey(lead.phone);
+  const word = referralWord(lead.company_name);
+  const likeAny = (cols) => cols.filter(([, v]) => v).map(([c, v]) => `${c}.like.*${v}*`).join(",");
+  if (nameKey(lead.company_name) && (digits || word)) {
+    const parent = one(project.type)?.code === "APPT" ? project.id : project.appt_project_id;
+    const { data: family } = parent
+      ? await supabase.from("projects").select("id, name").or(`id.eq.${parent},appt_project_id.eq.${parent}`).is("deleted_at", null)
+      : { data: [] };
+    const names = new Map([[project.id, project.name], ...(family ?? []).map((p) => [p.id, p.name])]);
+    const [{ data: leads, error: e1 }, { data: removals, error: e2 }, { data: results }] = await Promise.all([
+      supabase.from("leads").select("id, company_name, phone, ein, address, city, zip, project_id, result_id")
+        .in("project_id", [...names.keys()]).or(likeAny([["search_text", digits], ["search_text", word]])).limit(1000),
+      project.company_id
+        ? supabase.from("client_removals").select("source, reason, company_name, phone, ein, address, city, zip")
+          .eq("company_id", project.company_id).or(likeAny([["phone", digits?.slice(-4)], ["company_name", word]])).limit(1000)
+        : { data: [] },
+      supabase.from("call_results").select("id, name"),
+    ]);
+    if (e1 || e2) return fail(e1 ?? e2);
+    const resultName = new Map((results ?? []).map((r) => [r.id, r.name]));
+    const removed = removalMatcher(removals)(lead);
+    if (removed) {
+      return fail(`${one(project.company)?.name ?? "The client"} took ${removed.company_name ?? "this business"} off their list (${reasonLabel(removed.reason)}), so it can't be added.`, null, values);
+    }
+    const there = removalMatcher((leads ?? [])
+      .filter((r) => !/^(Lead-)?Moved$/.test(resultName.get(r.result_id) ?? ""))
+      .map((r) => ({ ...r, source: "lead" })))(lead);
+    if (there) {
+      const result = resultName.get(there.result_id);
+      return {
+        ...fail(`${there.company_name ?? "It"} is already on ${names.get(there.project_id) ?? "the client's list"}${result ? ` (${result})` : ""}.`, null, values),
+        data: { leadId: there.id },
+      };
+    }
+  }
+
+  const { data: fresh } = await supabase.from("lead_statuses").select("id").eq("code", "new").maybeSingle();
+  const { data, error } = await supabase.from("leads").insert({
+    ...lead,
+    project_id: projectId,
+    assigned_user_id: me.id,
+    status_id: fresh?.id ?? null,
+    list_source: lead.list_source ?? "Referral",
+    lead_date: new Date().toISOString(),
+  }).select("id").single();
+  if (error) return fail(error, null, values);
+  const notesError = await saveInternalNotes(supabase, data.id, formData);
+  if (notesError) return fail(notesError);
+
+  await logActivity(supabase, "lead.referral", { entity: "lead", entityId: data.id, detail: lead.company_name, userId: me.id });
+  revalidatePath(`/work/${projectId}`);
+  return ok({ id: data.id, projectId });
 }
 
 export async function updateLead(prevState, formData) {

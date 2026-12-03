@@ -4,7 +4,7 @@
  * on rows from the client's own SalesGenie sample (Northeast Wisconsin).
  */
 import { parseCsv, rowsToImport, mapAllHeaders } from "../../src/lib/csv.js";
-import { findDuplicates, keepScore, nameKey, phoneKey, einKey, removalMatcher, stageOf } from "../../src/lib/dedupe.js";
+import { findDuplicates, keepScore, nameKey, phoneKey, einKey, referralWord, removalMatcher, stageOf } from "../../src/lib/dedupe.js";
 
 let failures = 0;
 const check = (label, cond, detail = "") => {
@@ -148,6 +148,11 @@ eq("nothing on the list, nothing taken off", removalMatcher([])(rows[0].lead), n
     JSON.stringify(g?.kept) === JSON.stringify([1, 2]) && g?.keep === 1, JSON.stringify(g));
   check("…one record to keep when there is no other appointment", JSON.stringify(findDuplicates([cold, lead])[0]?.kept) === "[1]");
 }
+
+// A referral added by hand is looked for by its name's most telling word (Sean, Dec 2026).
+eq("referral word: the longest, not Inc or LLC", referralWord("Delta Door & Components LLC"), "components");
+eq("referral word: short words left out", referralWord("The A-1 Co"), null);
+eq("referral word: nothing to go on", referralWord(""), null);
 
 console.log(failures ? `\n${failures} test(s) failed.\n` : "\nAll dedupe tests passed.\n");
 process.exit(failures ? 1 : 0);

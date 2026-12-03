@@ -15,6 +15,7 @@ import { criteriaCount } from "@/lib/call-list-filter";
 import { getCurrentUser } from "@/lib/server/session";
 import { readListParams, pageInfo } from "@/lib/paging";
 import { getBusinessToday } from "@/lib/server/business-day";
+import AddReferral from "@/features/work/components/add-referral";
 import ProjectBestTimes from "@/features/best-times/components/project-best-times";
 import { getProjectBestTimes } from "@/features/best-times/queries";
 
@@ -115,13 +116,15 @@ export default async function CallListPage({ params, searchParams }) {
                 <p className="mt-2 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground" data-work-rates>{paysLine}</p>
               ) : null}
             </div>
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <div className="text-right">
                 <div className="text-2xl font-bold tabular-nums">{total.toLocaleString()}</div>
                 <div className="eyebrow">
                   {filtered ? `of ${everyone.total.toLocaleString()} match your filter` : mine ? "names left for you" : "names left for this rep"}
                 </div>
               </div>
+              {/* A referral a prospect passed on (Sean, Dec 2026): added to the manager's own list here. */}
+              {mine && canLookAtOthers ? <AddReferral projectId={project.id} projectName={project.name} appointments={project.type === "APPT"} /> : null}
               {mine && first && !list.q ? (
                 <Button asChild>
                   <Link href={sheet(first.id)}><PhoneCall /> Start calling</Link>
