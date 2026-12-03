@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, Suspense } from "react";
 import Link from "@/components/shared/intent-link";
 import { usePathname, useRouter } from "next/navigation";
 import { ShieldOff, UserX, LogOut } from "lucide-react";
@@ -16,6 +16,7 @@ import ExpandRowGuard from "@/components/layout/expand-row-guard";
 import { idleLimitFor } from "@/lib/idle";
 import { PhoneProvider } from "@/features/phone/phone";
 import NavigationProgress from "@/components/layout/navigation-progress";
+import ScreenTrail from "@/components/layout/screen-trail";
 
 /**
  * The chrome around every workspace page: sidebar, access checks, and the
@@ -66,6 +67,7 @@ export default function WorkspaceShell({ children }) {
   const shell = (
     <div className="flex min-h-svh">
       <NavigationProgress />
+      <Suspense fallback={null}><ScreenTrail userId={user.id} /></Suspense>
       {tracked ? <ActivityTracker /> : null}
       {guarded ? <IdleGuard /> : null}
       <ExpandRowGuard />

@@ -12,6 +12,7 @@ import { csvLine } from "@/lib/lead-export";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { PAGE_SIZE, PAGE_SIZES } from "@/lib/paging";
+import { keepOnScreen, keptOnReturn } from "@/components/layout/screen-trail";
 import { useReportPending } from "@/components/layout/navigation-progress";
 
 /**
@@ -86,6 +87,24 @@ export default function FilterTable({
 
   const [q, setQ] = useState(query);
   const [picked, setPicked] = useState(selected ?? {});
+
+  // Filtered here, the search and some facets aren't in the URL: kept on the screen, and put back when it is gone back
+  // to (Sean, Dec 2026: "I don't wanna have to keep going back to redo everything").
+  const keptAs = `list:${placeholder}:${filters.map((f) => f.key).join()}`;
+  const settled = useRef(false);
+  useEffect(() => {
+    if (server) return;
+    if (settled.current) {
+      keepOnScreen(pathname, keptAs, { q, picked });
+      return;
+    }
+    settled.current = true;
+    const was = keptOnReturn(pathname, keptAs);
+    if (was) {
+      setQ(was.q ?? "");
+      setPicked(was.picked ?? {});
+    }
+  }, [server, pathname, keptAs, q, picked]);
 
   // Server mode keeps the URL as the source of truth. When it changes from
   // outside (back button, a link) adopt it; when it changes because of what
