@@ -15,7 +15,7 @@ const money = (raw) => {
 };
 const usd = (v) => `$${Number(v).toFixed(2).replace(/\.00$/, "")}`;
 
-/** "Dec sheet received" ticked (on=1) or taken off (on=0) on a lead. */
+/** "Dec sheet received" ticked (on=1) or taken off (on=0) on a lead; `to`: who it paid, when not the one ticking it. */
 export async function setDecSheet(formData) {
   const leadId = idFrom(formData, "lead_id");
   if (!leadId) return fail("That lead no longer exists");
@@ -26,7 +26,8 @@ export async function setDecSheet(formData) {
   await logActivity(supabase, on ? "lead.dec_sheet" : "lead.dec_sheet_off", { entity: "lead", entityId: leadId });
   revalidatePath(`/leads/${leadId}`);
   const paid = (data?.pay ?? []).reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
-  return ok({ on, paid });
+  const first = data?.pay?.[0];
+  return ok({ on, paid, to: first && data?.me && first.user_id !== data.me ? first.name ?? "its manager" : null, nobody: Boolean(data?.nobody) });
 }
 
 /** A manager asks the project's Sales Rep for Special Pay on a lead. */

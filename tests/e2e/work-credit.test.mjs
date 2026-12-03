@@ -61,6 +61,8 @@ try {
   // Mike confirmed it; the administrator's save (above) came after.
   sql(`insert into public.call_records (lead_id, project_id, user_id, call_date, result_id, call_result, stage)
     values (${LEAD}, ${P}, ${MIKE}, now() - interval '5 hours', ${confirmed}, 'Appointment-Confirmed', 'appt')`);
+  // The first send done with: its button takes another click.
+  await until(() => admin.ev(`document.querySelector('[data-resend-delivery]')?.disabled === false`), { timeout: 15000 });
   const sentBefore = mail.messages.length;
   await admin.click("[data-resend-delivery]");
   const again = await until(() => mail.messages[sentBefore] ?? null, { timeout: 15000 });
@@ -74,6 +76,31 @@ try {
   await admin.ev(`document.querySelector('[data-dec-sheet-box]').click()`);
   const paid = await until(() => sql(`select coalesce(string_agg(user_id::text || ':' || amount::int, ','), '') from public.pay_events where lead_id = ${LEAD} and kind = 'dec_sheet'`) || null, { timeout: 10000 });
   check("$10 to Sean, not the administrator", paid === `${SEAN}:10`, paid);
+  check("…and it says so", /\$10 added to Sean Fitzgerald's pay/.test((await admin.waitToast(/Dec sheet received/)) ?? ""), await admin.toasts());
+
+  // Whoever it is assigned to when it is marked, whoever marks it (Sean, Dec 2026).
+  section("Dec Sheet Pay, by who the appointment or lead is assigned to");
+  const RACHEL = id("rachel@beacon.test");
+  const marks = async (what, setup, want, who = "admin@beacon.test") => {
+    sql(`delete from public.pay_events where lead_id = ${LEAD}`);
+    sql(`update public.leads set dec_sheet_at = null, dec_sheet_by = null, dec_sheet_document_id = null, assigned_user_id = null, dbdv_user_id = null where id = ${LEAD}`);
+    sql(`update public.appointments set user_id = null, follow_up_user_id = null where lead_id = ${LEAD}`);
+    setup();
+    const got = sql(`begin; select set_config('request.jwt.claims', json_build_object('sub', (select auth_id from public.users where email = ${lit(who)}), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+      set local role authenticated; select public.set_dec_sheet(${LEAD}, true); reset role; commit;
+      select coalesce((select string_agg(user_id || ':' || amount::int, ',') from public.pay_events where lead_id = ${LEAD} and kind = 'dec_sheet'), 'nobody')`).split("\n").at(-1);
+    check(what, got === want, `${got}, not ${want}`);
+  };
+  const appt = (set) => sql(`update public.appointments set ${set} where lead_id = ${LEAD}`);
+  const lead = (set) => sql(`update public.leads set ${set} where id = ${LEAD}`);
+  await marks("the appointment handed over: whoever follows it up now", () => { appt(`user_id = ${SEAN}, follow_up_user_id = ${RACHEL}`); lead(`assigned_user_id = ${MIKE}`); }, `${RACHEL}:10`);
+  await marks("marked by another manager: still the appointment's", () => appt(`user_id = ${SEAN}`), `${SEAN}:10`, "mike@beacon.test");
+  await marks("nobody on the appointment: who the lead is assigned to", () => lead(`assigned_user_id = ${RACHEL}, dbdv_user_id = ${SEAN}`), `${RACHEL}:10`);
+  await marks("nor the lead: who developed it", () => lead(`dbdv_user_id = ${SEAN}`), `${SEAN}:10`);
+  await marks("none of them: the last manager who worked it", () => {}, `${MIKE}:10`);
+  sql(`delete from public.call_records where lead_id = ${LEAD}`);
+  await marks("nobody at all: an administrator isn't paid for marking it", () => {}, "nobody");
+  await marks("…a manager marking it is", () => {}, `${SEAN}:10`, "sean@beacon.test");
 } finally {
   browser.close();
   await mail.close?.();

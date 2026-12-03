@@ -22,7 +22,8 @@ const form = (fields) => {
 
 /**
  * "Dec sheet received" (Sean, Nov 2026): ticked once the prospect's policy information is attached to
- * the lead (its Files), it pays the one who ticks it the project's dec sheet rate, once a lead.
+ * the lead (its Files), it pays the project's dec sheet rate, once a lead, to whoever the appointment or lead is
+ * assigned to, whoever ticks it (Sean, Dec 2026).
  *
  *   marked     { at, by } when ticked, else null
  *   rate       the project's dec sheet rate
@@ -36,7 +37,9 @@ export function DecSheetToggle({ leadId, marked = null, rate = 10, canUntick = f
     start(async () => {
       const result = await reach(() => setDecSheet(form({ lead_id: leadId, on: on ? 0 : 1 })));
       if (!result?.ok) return void toast.error(result?.error || "The dec sheet could not be marked.");
-      toast.success(on ? "Dec sheet unmarked" : `Dec sheet received${result.data?.paid ? `: ${usd(result.data.paid)} added to your pay` : ""}`);
+      const { paid, to, nobody } = result.data ?? {};
+      if (!on && nobody) toast.warning("Dec sheet received, but nobody was paid", { description: "This lead isn't assigned to anyone. Assign it, then untick this and tick it again.", duration: 15000 });
+      else toast.success(on ? "Dec sheet unmarked" : `Dec sheet received${paid ? `: ${usd(paid)} added to ${to ? `${to}'s` : "your"} pay` : ""}`);
       router.refresh();
     });
   return (
@@ -49,8 +52,8 @@ export function DecSheetToggle({ leadId, marked = null, rate = 10, canUntick = f
         {pending ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : null}
       </label>
       <span className="text-xs text-muted-foreground">
-        {on ? `${marked.by ? `${marked.by} · ` : ""}${shortDate(marked.at)} · ${usd(rate)} Dec Sheet Pay`
-          : `Attach the prospect's policy information below, then tick it: ${usd(rate)} Dec Sheet Pay, once a lead.`}
+        {on ? `${marked.by ? `Marked by ${marked.by} · ` : ""}${shortDate(marked.at)} · ${usd(rate)} Dec Sheet Pay`
+          : `Attach the prospect's policy information below, then tick it: ${usd(rate)} Dec Sheet Pay, once a lead, to whoever the appointment or lead is assigned to.`}
       </span>
     </div>
   );
