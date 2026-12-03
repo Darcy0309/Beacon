@@ -71,8 +71,10 @@ const sg = (name) => sql(`select coalesce(contact_name, '') || '|' || coalesce(c
 const apptProject = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Appts`)}, ${company},
   (select id from public.project_types where code = 'APPT'), 1) returning id`));
 const historyFile = path.join(path.dirname(file), "history.csv");
-writeFileSync(historyFile, ["Company,Phone,Call Result Appt,Date Developed,Developed By,Appt Create Date,Appt_Rep,Appointment Date,Appointment Time",
-  `"${TAG} Hist A",602-555-0201,Appointment,3/14/2025,Sean Fitzgerald,04/02/2025,Appts-Rachel Colestock,4/20/2025`,
+// The old system's notes (Sean, Dec 2026: they came in the wrong way round): NotesClient the client's, years of them; NotesDMC ours.
+const LONG_NOTE = "spoke with Laurel renews in March ".repeat(90).trim();
+writeFileSync(historyFile, ["Company,Phone,Call Result Appt,Date Developed,Developed By,Appt Create Date,Appt_Rep,Appointment Date,Appointment Time,NotesDMC,NotesClient",
+  `"${TAG} Hist A",602-555-0201,Appointment,3/14/2025,Sean Fitzgerald,04/02/2025,Appts-Rachel Colestock,4/20/2025,,ask for the owner,${LONG_NOTE}`,
   `"${TAG} Hist B",602-555-0202,Lead-No Contact,5/1/2025,Nobody Known,,,`,
   // Marked invalid in the old system, which clears its set date: dated by its appointment's.
   `"${TAG} Hist C",602-555-0203,Appointment-Invalid,5/2/2025,Sean Fitzgerald,,Appts–Rachel Colestock,6/10/2025`,
@@ -281,6 +283,12 @@ try {
   await chooseFile(admin, historyFile, apptProject);
   await admin.click("button[type=submit]", "Import leads");
   check("an old list imports", /Imported 7 of 7/.test((await admin.waitToast(/Imported 7 of 7/, 15000)) ?? ""));
+  const notes = sql(`select l.client_note || '|' || coalesce(n.notes, '') from public.leads l left join public.lead_notes n on n.lead_id = l.id where l.company_name = ${lit(`${TAG} Hist A`)}`);
+  check("NotesClient is its client notes, NotesDMC its internal ones", notes === `${LONG_NOTE}|ask for the owner`, notes.slice(0, 80));
+  const histA = Number(sql(`select id from public.leads where company_name = ${lit(`${TAG} Hist A`)}`));
+  const saved = sql(`begin; select set_config('request.jwt.claims', json_build_object('sub', (select auth_id from public.users where email = 'admin@beacon.test'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    set local role authenticated; select public.record_call_result(p_lead_id => ${histA}, p_result_id => (select id from public.call_results where project_type = 'APPT' and name = 'Lead-No Contact'), p_client_note => ${lit(LONG_NOTE)}) is not null; rollback;`).split("\n").at(-1);
+  check("…over the old 2,000 characters, and a result still saves with them", LONG_NOTE.length > 2000 && saved === "t", `${LONG_NOTE.length} ${saved}`);
   check("a lead developed when the old system says, by the manager it names", developed("Hist A") === "2025-03-14|2", developed("Hist A"));
   const set = sql(`select (a.appt_create_date at time zone public.business_tz())::date || '|' || coalesce(a.user_id::text, '') from public.appointments a
     join public.leads l on l.id = a.lead_id where l.company_name = ${lit(`${TAG} Hist A`)}`);

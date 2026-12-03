@@ -151,11 +151,11 @@ export const COLUMN_ALIASES = {
   // When the old system took the name on (Sean, Nov 2026: a carrier's report lists it); the day it's imported when not given.
   leaddate: "lead_date", datecreated: "lead_date", leadcreated: "lead_date",
   shoppingdate: "shopping_date",
-  // A list's notes are the client's notes on the name; the old system's
-  // "notes to client" column carries its call history, which is internal.
+  // A list's notes are the client's notes on the name. The old system's template, as Sean has it (Dec 2026; they came
+  // in the other way round until then): NotesClient is the client's, NotesDMC our own.
   notes: "client_note", note: "client_note", comments: "client_note",
-  notesdcm: "client_note", notesdmc: "client_note", clientnotes: "client_note",
-  notesclient: "internal_notes", notestoclient: "internal_notes", internalnotes: "internal_notes",
+  clientnotes: "client_note", notesclient: "client_note", notestoclient: "client_note",
+  notesdmc: "internal_notes", notesdcm: "internal_notes", internalnotes: "internal_notes",
 
   // --- SalesGenie (Infogroup) exports, raw or trimmed (Oct 2026) ------
   // The business's own place (Location …), not its mailing address, which
