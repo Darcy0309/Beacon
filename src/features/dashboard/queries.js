@@ -314,6 +314,36 @@ const clock = (ts, timeZone) =>
 /** Instants a little either side of the days from..to, wherever the business is; each row's own day is checked after. */
 const around = ({ from, to }) => [`${addDays(from, -1)}T00:00:00Z`, `${addDays(to, 2)}T00:00:00Z`];
 
+/**
+ * Someone's own call-back reminders from `from` to `to`, for the Calendar page (Sean, Dec 2026: "reminders would be
+ * great"), as their dashboard's calendar has them: each on the day and at the time it was set for, on the clock it
+ * was set on. [{ id, date, minutes, time, title, detail, href, sent }].
+ */
+export async function getMyReminders({ userId, from, to, timeZone }) {
+  if (!userId) return [];
+  const supabase = await createClient();
+  const [lo, hi] = around({ from, to });
+  const { data, error } = await supabase.from("reminders")
+    .select("id, remind_at, time_zone, note, sent_at, lead:leads(id, company_name, contact_name)")
+    .eq("user_id", userId).gte("remind_at", lo).lt("remind_at", hi).order("remind_at").limit(1000);
+  if (error) throw error;
+  const out = [];
+  for (const r of data ?? []) {
+    const lead = one(r.lead);
+    const zone = knownZone(r.time_zone, timeZone);
+    const date = dayOf(r.remind_at, zone);
+    if (date < from || date > to) continue;
+    const time = clock(r.remind_at, zone);
+    const other = zone !== timeZone && zoneShort(zone, new Date(r.remind_at)) !== zoneShort(timeZone, new Date(r.remind_at));
+    out.push({
+      id: r.id, date, minutes: timeRank(time), time: other ? `${time} ${zoneShort(zone, new Date(r.remind_at))}` : time,
+      title: `Call back: ${lead?.company_name ?? "a lead"}`, detail: [r.note, lead?.contact_name].filter(Boolean).join(" · "),
+      href: lead?.id ? `/leads/${lead.id}` : null, sent: Boolean(r.sent_at),
+    });
+  }
+  return out;
+}
+
 /** What a call made of a name, as the manager calls it: Lead, Hot Lead, Appointment, Phone Appointment. */
 function developedType(kind, result) {
   if (kind === "lead") return /hot/i.test(result ?? "") ? "Hot Lead" : "Lead";

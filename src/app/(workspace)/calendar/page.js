@@ -15,6 +15,7 @@ import CalendarSync from "@/features/calendar/components/calendar-sync";
 import { getBlocksAcross, getCalendarProjects, getMyCalendarFeed, getNotesAcross, getProjectCalendar } from "@/features/calendar/queries";
 import { AddNoteButton } from "@/features/calendar/components/project-calendar";
 import { getCurrentUser } from "@/lib/server/session";
+import { getMyReminders } from "@/features/dashboard/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -76,13 +77,16 @@ export default async function CalendarPage({ searchParams }) {
   const month = Number(anchor.slice(5, 7)) - 1;
   const rangeStart = view === "day" ? anchor : addDays(anchor, -weekdayOf(anchor));
   const rangeEnd = addDays(rangeStart, (view === "day" ? 1 : 7) - 1);
-  const [projectCalendar, myFeed, together, shownData, notesTogether] = await Promise.all([
+  // Their own call-back reminders on the days on show (Sean, Dec 2026), as on their dashboard's calendar.
+  const remindersOn = view === "month" ? { from: monthGrid(anchor)[0], to: monthEnd(anchor) } : { from: rangeStart, to: rangeEnd };
+  const [projectCalendar, myFeed, together, shownData, notesTogether, reminders] = await Promise.all([
     openId ? getProjectCalendar({ projectId: openId, from: monthGrid(shown.from)[0], to: shown.to }) : null,
     openId ? getMyCalendarFeed(openId) : null,
     togetherIds?.length ? getBlocksAcross({ projectIds: togetherIds, from: monthGrid(shown.from)[0], to: shown.to }) : null,
     view === "month" ? getCalendarMonth(year, month, projectIds, { followedBy: mineOnly ? me.id : null }) : getCalendarRange(rangeStart, rangeEnd, projectIds, { followedBy: mineOnly ? me.id : null }),
     // Notes on the times of several calendars shown together, as their blocked time.
     togetherIds?.length ? getNotesAcross({ projectIds: togetherIds, from: monthGrid(shown.from)[0], to: shown.to }) : null,
+    staff ? getMyReminders({ userId: me.id, ...remindersOn, timeZone }) : [],
   ]);
   const notes = projectCalendar?.notes ?? notesTogether;
   const blocks = projectCalendar?.blocks ?? together;
@@ -148,6 +152,7 @@ export default async function CalendarPage({ searchParams }) {
           blockedDays={blockedDays}
           blocks={blocks}
           notes={notes}
+          reminders={reminders}
           // A project's calendar open: drag across its hours to add a note.
           noteProjectId={projectCalendar?.projectId ?? null}
         />

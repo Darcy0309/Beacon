@@ -9,7 +9,7 @@ import { reach } from "@/lib/reach";
 import Link from "@/components/shared/intent-link";
 import {
   CalendarRange, CalendarClock, ChevronLeft, ChevronRight, ArrowRight, Ban,
-  Phone, ArrowUpRight, User, MapPin, Mail, FolderKanban, Clock, MessageSquareText, PartyPopper, Search, StickyNote, X } from "lucide-react";
+  Phone, ArrowUpRight, User, MapPin, Mail, FolderKanban, Clock, MessageSquareText, PartyPopper, Search, StickyNote, X, AlarmClock } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import SectionHeader from "@/components/shared/section-header";
 import ToneBadge from "@/components/shared/tone-badge";
@@ -63,6 +63,8 @@ const blocksDay = blockOn;
 const blockNote = (b) => (b.synced ? (b.by ? `${b.by}'s calendar` : "A connected calendar") : [b.note, b.by ? `by ${b.by}` : null].filter(Boolean).join(" · "));
 // A note on a time of day ("Hour Text"): what it says, who wrote it, and on which calendar when several are shown.
 const NOTED = "var(--neon-violet)";
+// A call-back reminder's colour, as the dashboard's calendar has it.
+const REMIND = "var(--event-reminder)";
 const noteTitle = (n) => [noteTime(n), n.text, n.by ? `by ${n.by}` : null, n.project].filter(Boolean).join(" · ");
 const blockTitle = (b) => [b.synced ? "Busy" : "Blocked", blockHours(b), blockNote(b), b.project].filter(Boolean).join(" · ");
 const BLOCKED_FILL = {
@@ -297,7 +299,7 @@ const DRAG_LAST = 1260;
  * mouse down a day's hours marks a stretch of time and opens a note on it, from and until (a click
  * marks half an hour); appointments, notes and links under the pointer keep their own clicks.
  */
-function TimeGrid({ view, title, days, byDate, rows, today, timeZone, focusIds = [], blocks = null, notes = null, noteProjectId = null }) {
+function TimeGrid({ view, title, days, byDate, rows, today, timeZone, focusIds = [], blocks = null, notes = null, noteProjectId = null, reminders = [] }) {
   const router = useRouter();
   const [nowMin, setNowMin] = useState(null);
   const [drag, setDrag] = useState(null); // { date, a, b }: minutes where it began and where the pointer is
@@ -326,10 +328,12 @@ function TimeGrid({ view, title, days, byDate, rows, today, timeZone, focusIds =
   const partial = shownBlocks.filter((b) => b.start != null);
   const shownNotes = (notes ?? []).filter((n) => n.start != null && days.some((d) => d.date === n.date));
   const noteEnd = (n) => (n.end != null ? n.end : n.start + 30);
+  // Their own call-back reminders (Sean, Dec 2026), at their times.
+  const shownReminders = (reminders ?? []).filter((r) => r.minutes < UNTIMED && days.some((d) => d.date === r.date));
 
   // Widen the window to fit anything outside the usual working day.
-  const startHour = Math.min(DEFAULT_START_HOUR, ...timed.map((a) => Math.floor(a.startMin / 60)), ...partial.map((b) => Math.floor(b.start / 60)), ...shownNotes.map((n) => Math.floor(n.start / 60)));
-  const endHour = Math.max(DEFAULT_END_HOUR, ...timed.map((a) => Math.ceil(endOf(a) / 60)), ...partial.map((b) => Math.ceil(b.end / 60)), ...shownNotes.map((n) => Math.ceil(noteEnd(n) / 60)));
+  const startHour = Math.min(DEFAULT_START_HOUR, ...timed.map((a) => Math.floor(a.startMin / 60)), ...partial.map((b) => Math.floor(b.start / 60)), ...shownNotes.map((n) => Math.floor(n.start / 60)), ...shownReminders.map((r) => Math.floor(r.minutes / 60)));
+  const endHour = Math.max(DEFAULT_END_HOUR, ...timed.map((a) => Math.ceil(endOf(a) / 60)), ...partial.map((b) => Math.ceil(b.end / 60)), ...shownNotes.map((n) => Math.ceil(noteEnd(n) / 60)), ...shownReminders.map((r) => Math.ceil((r.minutes + 30) / 60)));
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
   const height = hours.length * HOUR_PX;
   const top = (min) => ((min - startHour * 60) / 60) * HOUR_PX;
@@ -515,6 +519,14 @@ function TimeGrid({ view, title, days, byDate, rows, today, timeZone, focusIds =
                       <span className="truncate">{n.text}</span>
                     </div>
                   ))}
+                  {shownReminders.filter((r) => r.date === d.date).map((r) => (
+                    <Link key={`r${r.id}`} href={r.href ?? "#"} data-calendar-reminder={r.id} title={[r.time, r.title, r.detail].filter(Boolean).join(" · ")}
+                      className="absolute left-0.5 z-10 flex max-w-[60%] items-center gap-1 rounded border bg-popover px-1 py-px text-[0.62rem] leading-tight shadow-sm hover:text-primary"
+                      style={{ top: top(r.minutes) + 1, borderColor: `color-mix(in srgb, ${REMIND} 55%, transparent)` }}>
+                      <AlarmClock className="size-3 shrink-0" style={{ color: REMIND }} />
+                      <span className="truncate">{r.title}</span>
+                    </Link>
+                  ))}
                   {placed.map((a) => {
                     const blockTop = top(a.startMin);
                     const blockHeight = (Math.max(a.duration, MIN_BLOCK_MIN) / 60) * HOUR_PX;
@@ -621,7 +633,7 @@ function Block({ a, dense = false, compact = false }) {
 /* --------------------------------------------------------------------------
    Month: heat-mapped grid with a side panel for the selected day.
    -------------------------------------------------------------------------- */
-function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBase, focusIds = [], blockedDays = null, blocks = null, notes = null, today = null, monthList = true }) {
+function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBase, focusIds = [], blockedDays = null, blocks = null, notes = null, today = null, monthList = true, reminders = [] }) {
   // Each day's appointments as the dashboard's calendar marks them (Sean, Oct 2026): confirmed or
   // gone by in the accent, still to come and not confirmed yet in the awaiting colour.
   const kinds = useMemo(() => {
@@ -655,6 +667,8 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
   const dayBlocks = selected ? (blocks ?? []).filter((b) => blocksDay(b, isoOf(selected))).sort((a, b) => (a.start ?? -1) - (b.start ?? -1)) : [];
   const dayNotes = selected ? (notes ?? []).filter((n) => n.date === isoOf(selected)).sort((a, b) => a.start - b.start) : [];
   const notedDays = new Set((notes ?? []).map((n) => n.date));
+  const remindedDays = new Set((reminders ?? []).map((r) => r.date));
+  const dayReminders = selected ? (reminders ?? []).filter((r) => r.date === isoOf(selected)) : [];
   const tips = useMemo(() => appointmentTips(rows), [rows]);
 
   // Month overview: appointments grouped by day, in date order.
@@ -716,6 +730,7 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
                   <span className="flex items-center justify-between">
                     <span className={cn("text-xs font-semibold tabular-nums", isToday || isSelected ? "text-primary" : "text-foreground/80")}>{d}</span>
                     <span className="flex items-center gap-1">
+                      {remindedDays.has(isoOf(d)) ? <AlarmClock className="size-3" style={{ color: REMIND }} aria-label="Call-back reminders" data-day-reminded /> : null}
                       {notedDays.has(isoOf(d)) ? <StickyNote className="size-3" style={{ color: NOTED }} aria-label="Notes" data-day-noted /> : null}
                       {blocked ? <span className="text-[0.52rem] font-bold uppercase tracking-[0.08em]" style={{ color: "var(--neon-amber)" }}>{blocked === "day" ? "Blocked" : "Part"}</span> : null}
                     </span>
@@ -782,6 +797,7 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
               ) : null}
               {dayBlocks.map((b) => <BlockedRow key={b.id} b={b} />)}
               {dayNotes.map((n) => <NoteRow key={`n${n.id}`} n={n} />)}
+              {dayReminders.map((r) => <ReminderRow key={`r${r.id}`} r={r} />)}
               {dayRows.map((a) => <ApptRow key={a.id} a={a} />)}
               {dayRows.length === 0 && (
                 <p className="py-6 text-center text-sm text-muted-foreground">
@@ -900,6 +916,25 @@ function BlockedRow({ b }) {
 }
 
 /** A note on a time of the day picked: when, what, by whom, and on which project's calendar when several are shown. */
+/** One of their own call-back reminders, on the day picked: its time, the lead to call back, a link to it. */
+function ReminderRow({ r }) {
+  const body = (
+    <>
+      <span className="h-9 w-[3px] shrink-0 rounded-full" style={{ background: REMIND }} />
+      <AlarmClock className="size-4 shrink-0" style={{ color: REMIND }} />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium"><span className="tabular-nums">{r.time}</span> · <span className="break-words">{r.title}</span></div>
+        <div className="truncate text-xs text-muted-foreground">{[r.detail, r.sent ? "Reminded" : "Your call-back reminder"].filter(Boolean).join(" · ")}</div>
+      </div>
+    </>
+  );
+  const cls = "-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 transition-colors";
+  const style = { background: `color-mix(in srgb, ${REMIND} 8%, transparent)` };
+  return r.href
+    ? <Link href={r.href} data-reminder-row={r.id} className={cn(cls, "hover:brightness-110")} style={style}>{body}</Link>
+    : <div data-reminder-row={r.id} className={cls} style={style}>{body}</div>;
+}
+
 function NoteRow({ n }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
