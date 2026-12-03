@@ -34,8 +34,9 @@ const tomorrow = sql("select (public.business_today() + 1)::text");
 await record("Appointment", { date: tomorrow, time: "10:30 AM", duration: 45, rep_name: "Bret Godsey" });
 await record("Appointment-Invalid");
 const now = (id) => sql(`select r.name || '|' || coalesce(l.call_back_on::text, '') from public.leads l join public.call_results r on r.id = l.result_id where l.id = ${id}`);
-// Its renewal next Mar 1 (on file as last year's): called back 90 days before.
-const RENEWAL = sql(`select make_date(extract(year from public.business_today())::int + case when public.business_today() < make_date(extract(year from public.business_today())::int, 3, 1) - 90 then 0 else 1 end, 3, 1)::text`);
+// Its next Mar 1 whose 90 days before are still to come (on file as last year's): called back then. From Dec 1 to Mar 1, the
+// coming Mar 1's are gone by: the one after.
+const RENEWAL = sql(`select min(d)::text from (select make_date(extract(year from public.business_today())::int + k, 3, 1) as d from generate_series(0, 2) k) x where d - 90 > public.business_today()`);
 const BACK_ON = sql(`select (${lit(RENEWAL)}::date - 90)::text`);
 
 const browser = await launchBrowser();
