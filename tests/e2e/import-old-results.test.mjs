@@ -1,7 +1,7 @@
 /**
  * An old-system list loaded as it is (Sean, Nov 2026, BTC): its call results in the new system's names, on the
- * lead and in the export ("Call 0 - Call 9 … Viable-No Contact, X-Date Hot Lead … Lead-Hot Lead, X-Date-Lead …
- * Lead-Hot Lead"); a name with only a DB Dev result loaded onto the appointment project goes to its DB Dev
+ * lead and in the export ("Call 0 - Call 9 … Viable-No Contact, X-Date Hot Lead … Lead-Hot Lead"; Dec 2026:
+ * "X-Date-Lead = Lead"); a name with only a DB Dev result loaded onto the appointment project goes to its DB Dev
  * project (602-232-2244: "This wasn't a lead … should've been imported as Viable-No Contact"); and the producer
  * on each name is the project's Agent, not the old system's ("should've changed to Steve Kirchen").
  *
@@ -58,7 +58,7 @@ try {
   check("…and the import says so", /1 row was a DB Dev name[\s\S]*BTC DBDev/.test((await admin.waitToast(/DB Dev name/, 8000)) ?? ""), await admin.toasts());
   check("X-Date Hot Lead: a Lead-Hot Lead, on to the appointment project as Lead-No Contact",
     lead("Hot") === "Appts|Lead-No Contact|Lead-Hot Lead|Lead-No Contact|Steve Kirchen", lead("Hot"));
-  check("X-Date-Lead: a Lead-Hot Lead too", lead("X Lead") === "Appts|Lead-No Contact|Lead-Hot Lead|Lead-No Contact|Steve Kirchen", lead("X Lead"));
+  check("X-Date-Lead: a plain Lead", lead("X Lead") === "Appts|Lead-No Contact|Lead|Lead-No Contact|Steve Kirchen", lead("X Lead"));
   check("a name worked as a lead (XD-Call 2): stays a lead, its DB Dev result in the new name",
     lead("Worked Lead") === "Appts|Lead-No Contact|Viable-CallBack|Lead-No Contact|Steve Kirchen", lead("Worked Lead"));
 
