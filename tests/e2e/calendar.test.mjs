@@ -98,9 +98,10 @@ try {
   await page.mouseClick('[role=dialog] button[aria-label^="Change date"]');
   await until(() => calendarOpen(page));
   await page.click('[aria-label=Calendar] button[aria-label$="choose a month"]');
-  // Back to this year if the last pick moved on, then next month.
-  if (!(await page.ev(`[...document.querySelectorAll('[aria-label=Calendar] button')].some((b) => b.textContent.trim() === ${JSON.stringify(today.slice(0, 4))})`))) {
-    await page.click('[aria-label=Calendar] button[aria-label="Previous year"]');
+  // To next month's year (in December, next year's), then the month.
+  for (let i = 0; i < 3 && !(await page.ev(`[...document.querySelectorAll('[aria-label=Calendar] button')].some((b) => b.textContent.trim() === ${JSON.stringify(busyDay.slice(0, 4))})`)); i++) {
+    const shown = Number(await page.ev(`[...document.querySelectorAll('[aria-label=Calendar] button')].map((b) => b.textContent.trim()).find((t) => /^\\d{4}$/.test(t)) ?? 0`));
+    await page.click(`[aria-label=Calendar] button[aria-label="${shown > Number(busyDay.slice(0, 4)) ? "Previous" : "Next"} year"]`);
   }
   await page.click('[aria-label=Calendar] button', formatIso(busyDay, "month").slice(0, 3));
   const busy = () => page.ev(`document.querySelector('[aria-label=Calendar] button[data-iso="${busyDay}"]')?.getAttribute('aria-label') ?? ''`);
