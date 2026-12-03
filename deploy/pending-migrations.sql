@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-01: 31 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-01: 32 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -2994,6 +2994,35 @@ end $function$;
 
 revoke execute on function public.set_dec_sheet(bigint, boolean) from public, anon;
 grant execute on function public.set_dec_sheet(bigint, boolean) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270322100000_longer_client_notes.sql
+-- ==============================================================================================================
+
+-- Longer client notes (Sean, Dec 2026: the old system's NotesClient comes in as the client notes, and can be years of
+-- them). A result that sends the client the lead sheet is saved with the notes on file, refused over 2,000 characters:
+-- 10,000 now, as the app's own limit (CLIENT_NOTE_MAX).
+--
+-- Changed where it says so, in the function as it is now. Safe to run more than once.
+
+do $$
+declare
+  def text;
+begin
+  for def in select pg_get_functiondef(p.oid) from pg_proc p where p.proname = 'record_call_result' and p.pronamespace = 'public'::regnamespace loop
+    if position('coalesce(p_client_note, '''')) > 10000' in def) > 0 then
+      continue;
+    end if;
+    if position('coalesce(p_client_note, '''')) > 2000' in def) = 0 then
+      raise warning 'client notes: record_call_result is not as expected; its limit is left as it is';
+      continue;
+    end if;
+    execute replace(replace(def, 'coalesce(p_client_note, '''')) > 2000', 'coalesce(p_client_note, '''')) > 10000'),
+      'Keep the note for the client under 2,000 characters', 'Keep the note for the client under 10,000 characters');
+  end loop;
+end $$;
 
 notify pgrst, 'reload schema';
 

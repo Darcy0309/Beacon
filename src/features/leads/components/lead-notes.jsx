@@ -7,11 +7,12 @@ import { Eye, Lock, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import StampedTextarea from "@/components/shared/stamped-textarea";
 import { saveLeadNote } from "@/features/leads/actions";
+import { CLIENT_NOTE_MAX } from "@/lib/validate";
 
 const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: null };
 
 const KINDS = {
-  client: { label: "Client notes", icon: Eye, say: "The client sees these: in the lead sheet email and on the calendar.", max: 2000 },
+  client: { label: "Client notes", icon: Eye, say: "The client sees these: in the lead sheet email and on the calendar.", max: CLIENT_NOTE_MAX },
   internal: { label: "Internal notes", icon: Lock, say: "Administrators and managers only: never shown to agents or the client.", max: 5000 },
 };
 

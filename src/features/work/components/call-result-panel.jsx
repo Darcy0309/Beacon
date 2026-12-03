@@ -14,7 +14,7 @@ import DatePicker from "@/components/shared/date-picker";
 import { Field, Select, formHelpers } from "@/components/ui/field";
 import { recordCallResult } from "@/features/work/actions";
 import { reach } from "@/lib/reach";
-import { APPOINTMENT_TIMES, DURATIONS } from "@/lib/validate";
+import { CLIENT_NOTE_MAX, APPOINTMENT_TIMES, DURATIONS } from "@/lib/validate";
 import { cn } from "@/lib/utils";
 import { sendsSheet } from "@/lib/delivery";
 import SlotWarning, { useSlotControl } from "@/features/calendar/components/slot-warning";
@@ -241,7 +241,7 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
                   : picked.effect === "reschedule" ? "The client is emailed the lead sheet, marked RESCHEDULED, with the new day and these: say why it moved. Earlier notes stay."
                   : picked.effect === "confirm" ? "The client is emailed the lead sheet, marked CONFIRMED, with these: add anything they need to know. Earlier notes stay."
                   : "The client sees these, with the lead sheet. Add to them: earlier ones stay, a trail of what took place."}>
-                <StampedTextarea dictation name="client_note" rows={4} maxLength={2000} defaultValue={dv("client_note", clientNote ?? "")} aria-invalid={invalid("client_note")} data-client-note />
+                <StampedTextarea dictation name="client_note" rows={4} maxLength={CLIENT_NOTE_MAX} defaultValue={dv("client_note", clientNote ?? "")} aria-invalid={invalid("client_note")} data-client-note />
               </Field>
             ) : null}
 

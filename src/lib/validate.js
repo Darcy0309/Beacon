@@ -16,6 +16,9 @@ import { parseDeliveryAddresses } from "./delivery.js";
 import { parsePeriodDays } from "./pay.js";
 import { MAX_PRODUCERS, MIN_EMPLOYEES_MAX, QUOTE_MIN_TIMES, QUOTE_TIMES } from "./project-info.js";
 
+/** The most a lead's client notes hold: an old list's can be years of them (Dec 2026; 2,000 until then), and a result is saved with them. */
+export const CLIENT_NOTE_MAX = 10000;
+
 const str = (v) => (v == null ? "" : String(v).trim());
 const empty = (v) => str(v) === "";
 
@@ -255,7 +258,7 @@ export const schemas = {
     years_in_business: [int({ min: 0, max: 300 })],
     estimated_annual_premium: [max(30)],
     internal_notes: [max(5000)],
-    client_note: [max(2000)],
+    client_note: [max(CLIENT_NOTE_MAX)],
     status_id: [id],
     project_id: [id],
     agency_id: [id],
@@ -366,7 +369,7 @@ export const schemas = {
     status_id: [id],
     user_id: [id],
     rep_name: [max(80)],
-    client_note: [max(2000)],
+    client_note: [max(CLIENT_NOTE_MAX)],
   },
 
   user: {
@@ -450,7 +453,7 @@ export const schemas = {
     result_id: [required("Choose a call result"), id],
     project_id: [id],
     notes: [max(1000)],
-    client_note: [max(2000)],
+    client_note: [max(CLIENT_NOTE_MAX)],
     appt_date: [date],
     appt_time: [time12],
     duration_min: [oneOf(DURATIONS, "Choose a duration")],
@@ -567,7 +570,7 @@ export const schemas = {
   leadNote: {
     lead_id: [required("Missing lead"), id],
     kind: [oneOf(["client", "internal"], "Which notes?")],
-    text: [rules.custom((v) => (String(v ?? "").length > 5000 ? "Keep notes under 5,000 characters" : null))],
+    text: [rules.custom((v) => (String(v ?? "").length > CLIENT_NOTE_MAX ? "Keep notes under 10,000 characters" : null))],
   },
 
   // A call-back reminder on a lead sheet.

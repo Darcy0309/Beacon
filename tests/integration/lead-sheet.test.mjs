@@ -65,8 +65,8 @@ try {
   sql(`update public.leads set client_note = 'Kept' where id = ${callback}`);
   await record(sean, callback, "DBDV", "Viable-CallBack", { p_client_note: null });
   check("a result that sends nothing leaves it alone", clientNote(callback) === "Kept");
-  const tooLong = await record(sean, newName(DBDV, SEAN), "DBDV", "Lead", { p_client_note: "x".repeat(2001) });
-  check("…and a note longer than 2,000 characters is refused, saying so", /note for the client/.test(tooLong.error?.message ?? ""), tooLong.error?.message);
+  const tooLong = await record(sean, newName(DBDV, SEAN), "DBDV", "Lead", { p_client_note: "x".repeat(10001) });
+  check("…and a note longer than 10,000 characters is refused, saying so", /note for the client/.test(tooLong.error?.message ?? ""), tooLong.error?.message);
 
   section("Internal notes are staff only");
   const asClient = await client.sb.from("leads").select("id, company_name, client_note").eq("id", lead).maybeSingle();

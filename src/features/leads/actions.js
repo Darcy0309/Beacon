@@ -8,7 +8,7 @@ import { check, fail, idFrom, logActivity, n, ok, onlySubmitted, removeRecord, s
 import { createClient } from "@/lib/supabase/server";
 import { getLead } from "@/features/leads/queries";
 import { normalizeEin, normalizeState } from "@/lib/csv";
-import { schemas } from "@/lib/validate";
+import { CLIENT_NOTE_MAX, schemas } from "@/lib/validate";
 import { POLICY_LINES } from "@/lib/coverage";
 import { AUTO_TYPES } from "@/lib/business";
 import { sicCode } from "@/lib/sic";
@@ -291,7 +291,8 @@ export async function saveLeadNote(prevState, formData) {
   if (failed) return failed;
   const leadId = Number(values.lead_id);
   const text = s(formData, "text");
-  if (values.kind === "client" && (text ?? "").length > 2000) return fail("Keep client notes under 2,000 characters.", { text: "Keep client notes under 2,000 characters" });
+  if (values.kind === "client" && (text ?? "").length > CLIENT_NOTE_MAX) return fail("Keep client notes under 10,000 characters.", { text: "Keep client notes under 10,000 characters" });
+  if (values.kind === "internal" && (text ?? "").length > 5000) return fail("Keep internal notes under 5,000 characters.", { text: "Keep internal notes under 5,000 characters" });
   const supabase = await createClient();
   const { data, error } = values.kind === "client"
     ? await supabase.from("leads").update({ client_note: text }).eq("id", leadId).select("id")

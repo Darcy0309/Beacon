@@ -17,6 +17,7 @@ import PlaceFields from "@/features/leads/components/place-fields";
 import { fullName } from "@/lib/format";
 import { useDialogOpen } from "@/components/shared/row-edit-context";
 import { useRole } from "@/components/layout/role-provider";
+import { CLIENT_NOTE_MAX } from "@/lib/validate";
 
 const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: null };
 
@@ -216,7 +217,7 @@ export default function LeadForm({ lead, options, trigger }) {
             </Field>
 
             <Field label="Client notes" error={fe("client_note")} className="sm:col-span-2" hint="The client sees these: in the lead sheet email and on the calendar">
-              <StampedTextarea name="client_note" rows={3} defaultValue={dv("client_note")} maxLength={2000} aria-invalid={invalid("client_note")} />
+              <StampedTextarea name="client_note" rows={3} defaultValue={dv("client_note")} maxLength={CLIENT_NOTE_MAX} aria-invalid={invalid("client_note")} />
             </Field>
 
             {seesInternal ? (
