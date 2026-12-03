@@ -146,14 +146,16 @@ export default function CsvImport({ projects = [], checkProjects = [], campaigns
 
   useEffect(() => {
     if (state?.ok) {
-      const { imported, errors, total, assigned, toDbDev = 0, dbDevProject = null, unknown = [], people = [], carriers = [], carriersBlank = 0, noDateAppts = 0, duplicates = 0, removed = 0, existing = 0, others = 0, places = {}, notSaved = [] } = state.data ?? {};
+      const { imported, errors, total, assigned, toDbDev = 0, dbDevProject = null, unknown = [], people = [], carriers = [], carriersBlank = 0, noDateAppts = 0, duplicates = 0, removed = 0, existing = 0, others = 0, places = {}, notSaved = [], batchId = null, reviewed = false } = state.data ?? {};
       const left = [duplicates ? `${duplicates} duplicate${duplicates === 1 ? "" : "s"} left off` : "", removed ? `${removed} taken off before` : "",
         existing ? `${existing} already on the project` : "", others ? `${others} on other clients' lists` : ""].filter(Boolean).join(" · ");
       // What the list left out of a place and the rest said for certain (a ZIP's county, a city's ZIP…; Oct 2026).
       const filled = [["county", "county", "counties"], ["city", "city", "cities"], ["zip", "ZIP code", "ZIP codes"], ["state", "state", "states"]]
         .filter(([k]) => places[k] > 0).map(([k, one, many]) => `${places[k].toLocaleString()} ${places[k] === 1 ? one : many}`);
+      // Its review kept (Sean, Dec 2026: "a quick import audit"): everything below, to open and export later.
+      const review = reviewed && batchId ? { action: { label: "Open the review", onClick: () => router.push(`/imports/${batchId}`) }, duration: 20000 } : {};
       toast.success(`Imported ${imported} of ${total} rows${errors ? ` · ${errors} skipped` : ""}${left ? ` · ${left}` : ""}${assigned ? ` · shared across ${assigned} account managers` : ""}`,
-        filled.length ? { description: `Filled in from the ZIP or city given: ${filled.join(", ")}`, duration: 12000 } : undefined);
+        { ...(filled.length ? { description: `Filled in from the ZIP or city given: ${filled.join(", ")}`, duration: 12000 } : {}), ...review });
       // Rows the database would not take (Sean, Dec 2026: "said it skipped 500 records"), and why: the same file
       // imported again brings them in, the names already in left off as already on the project.
       if (notSaved.length) {

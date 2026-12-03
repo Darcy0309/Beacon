@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-01: 189 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-03: 191 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -30795,6 +30795,48 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270325100000_xdate_lead_is_lead.sql
+-- ==============================================================================================================
+
+-- The old system's DB Dev results (Sean, Dec 2026: "X-Date-Lead = Lead, X-Date Hot Lead = Lead-Hot Lead"):
+-- X-Date-Lead imports as a plain Lead, not a Lead-Hot Lead (20270227100000_old_result_names.sql had it so).
+-- X-Date Hot Lead stays a Lead-Hot Lead. The old names are taken off any other DB Dev result first.
+-- Safe to run more than once.
+
+do $$
+declare
+  v_lead text[] := array['x-date-lead', 'x-date lead', 'xdate lead', 'xdate-lead'];
+  v_target bigint;
+begin
+  select id into v_target from public.call_results
+   where project_type = 'DBDV' and name = 'Lead'
+   limit 1;
+  if v_target is null then
+    raise warning 'No DB Dev result named Lead: X-Date-Lead left as it is';
+    return;
+  end if;
+  update public.call_results set aliases = array(select a from unnest(aliases) a where a <> all (v_lead))
+   where project_type = 'DBDV' and id <> v_target and aliases && v_lead;
+  update public.call_results set aliases = array(select distinct a from unnest(coalesce(aliases, '{}') || v_lead) a order by a)
+   where id = v_target;
+end $$;
+
+-- ==============================================================================================================
+-- 20270326100000_import_report.sql
+-- ==============================================================================================================
+
+-- The import review (Sean, Dec 2026: "an import review/report that might help during this migration period… the #
+-- of carriers that weren't recognized… if it could kick it out as an export… Same with the names left off, missed,
+-- etc… kind of a quick import audit"): what each import left out and why, kept with its batch to open later.
+--
+--   report   { carriers: [{text, n}], results: [{text, n}], people: [{text, n}], notSaved: [{text, n}],
+--              leftOff: [{company, phone, city, state, why, where}], noDate: [{company, phone, said}], blank: n }
+--
+-- Read and written as the batch is (managers and administrators). Safe to run more than once.
+
+alter table public.import_batches add column if not exists report jsonb;
 
 -- Every API sees the new tables and functions at once.
 notify pgrst, 'reload schema';

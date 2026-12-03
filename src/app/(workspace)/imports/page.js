@@ -69,7 +69,8 @@ export default async function ImportsPage({ searchParams }) {
               id: r.id,
               node: (
                 <TableRow>
-                  <TableCell className="font-medium">{r.file}</TableCell>
+                  {/* Its review: what it left out and why (Sean, Dec 2026). */}
+                  <TableCell className="font-medium"><Link href={`/imports/${r.id}`} className="transition-colors hover:text-primary hover:underline" data-import-review-link>{r.file}</Link></TableCell>
                   <TableCell className="text-muted-foreground">
                     {r.projectId ? <Link href={`/projects/${r.projectId}`} className="transition-colors hover:text-primary hover:underline" data-import-project>{r.project}</Link> : r.project}
                   </TableCell>

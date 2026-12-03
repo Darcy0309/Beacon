@@ -7,7 +7,7 @@ import { MAX_IMPORT_MB, dayAt, parseCsv, resultSpelling, rowsToImport, staffMatc
 import { campaignCsv } from "@/lib/campaign-csv";
 import { readProjectCampaign } from "@/features/campaign-types/queries";
 import { appointmentSpan } from "@/lib/appointment-links";
-import { removalMatcher } from "@/lib/dedupe";
+import { reasonLabel, removalMatcher } from "@/lib/dedupe";
 import { check, currentAppUser, fail, logActivity, n, ok, s } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { schemas } from "@/lib/validate";
@@ -26,6 +26,13 @@ const MAX_CSV_BYTES = MAX_IMPORT_MB * 1024 * 1024;
 const IMPORT_CHUNK = 250;
 // The most duplicates one import records as Deletions.
 const MAX_DROPPED = 20000;
+// The most names an import's review lists as left off (or brought in without their appointment date).
+const MAX_REPORTED = 20000;
+
+/** A name as the import's review lists it: its business, phone and place, and why it is listed. */
+const reported = (lead, why, where = null) => ({
+  company: lead?.company_name ?? null, phone: lead?.phone ?? null, city: lead?.city ?? null, state: lead?.state ?? null, why, where,
+});
 
 /** Every row a query returns, a thousand at a time (a request returns at most 1000). */
 async function allRows(query) {
@@ -217,6 +224,8 @@ export async function importLeadsCsv(prevState, formData) {
   let removedBefore = 0;
   let existing = 0;
   let onOthers = 0;
+  // What the import's review lists (Sean, Dec 2026): each name left off, and why.
+  const leftOff = [];
   try {
     const [removals, family, others] = await Promise.all([
       removalsOf(supabase, project.company_id),
@@ -229,10 +238,19 @@ export async function importLeadsCsv(prevState, formData) {
     const elsewhere = removalMatcher(others);
     const kept = [];
     for (const row of parsed) {
-      if (removed(row.lead)) removedBefore++;
-      else if (there(row.lead)) existing++;
-      else if (elsewhere(row.lead)) onOthers++;
-      else kept.push(row);
+      const off = removed(row.lead);
+      const on = off ? null : there(row.lead);
+      const other = off || on ? null : elsewhere(row.lead);
+      if (off) {
+        removedBefore++;
+        leftOff.push(reported(row.lead, `Taken off before: ${reasonLabel(off.reason)}`, off.company_name !== row.lead.company_name ? off.company_name : null));
+      } else if (on) {
+        existing++;
+        leftOff.push(reported(row.lead, "Already on the project", [on.project, on.result].filter(Boolean).join(" · ") || null));
+      } else if (other) {
+        onOthers++;
+        leftOff.push(reported(row.lead, "On another client's list", [other.project, other.result].filter(Boolean).join(" · ") || null));
+      } else kept.push(row);
     }
     parsed.splice(0, parsed.length, ...kept);
   } catch (e) {
@@ -240,6 +258,9 @@ export async function importLeadsCsv(prevState, formData) {
   }
   const dropped = droppedRows(formData);
   const duplicates = Math.max(dropped.length, Math.min(Number(formData.get("duplicates")) || 0, 1_000_000));
+  for (const d of dropped) leftOff.push(reported(d, "Duplicate in the file"));
+  // Appointment results with no appointment date, brought in as Lead-No Contact: listed too.
+  const noDate = [];
 
   const statusId = Object.fromEntries((statusRows ?? []).map((r) => [r.code, r.id]));
   // Every name and old name of every result, indexed once, so each row's
@@ -370,7 +391,7 @@ export async function importLeadsCsv(prevState, formData) {
    * with it. In order, so the file's order is kept. The rows inserted, each where its row was; null where one
    * could not go in.
    */
-  const insertRows = async (table, list, select) => {
+  const insertRows = async (table, list, select, onFail = null) => {
     if (!list.length) return [];
     const query = supabase.from(table).insert(list);
     const { data, error: insertError } = select ? await query.select(select) : await query;
@@ -379,10 +400,11 @@ export async function importLeadsCsv(prevState, formData) {
       const why = insertError?.message ?? "not saved";
       console.error(`[import] ${table} row failed:`, why);
       failures.set(why, (failures.get(why) ?? 0) + 1);
+      onFail?.(list[0], why);
       return [null];
     }
     const half = Math.ceil(list.length / 2);
-    return [...await insertRows(table, list.slice(0, half), select), ...await insertRows(table, list.slice(half), select)];
+    return [...await insertRows(table, list.slice(0, half), select, onFail), ...await insertRows(table, list.slice(half), select, onFail)];
   };
   // A chunk's insurance, notes or appointments: how many went in.
   const insertChildren = async (table, list) => (await insertRows(table, list, null)).filter(Boolean).length;
@@ -429,6 +451,7 @@ export async function importLeadsCsv(prevState, formData) {
       // Appointment. One the old system marked invalid ("-$Appointment") stays Appointment-Invalid, below.
       if (result?.effect === "appointment" && !parsedRow.appointment) {
         noDateAppts += 1;
+        if (noDate.length < MAX_REPORTED) noDate.push({ company: lead.company_name ?? null, phone: lead.phone ?? null, said: result?.name ?? null });
         result = firstResult[stageType];
       }
       // An appointment the old system marked invalid (Sean, Nov 2026): it comes in as one, appointment date or not.
@@ -466,7 +489,7 @@ export async function importLeadsCsv(prevState, formData) {
       };
     });
 
-    const inserted = await insertRows("leads", payload, "id, project_id, stage");
+    const inserted = await insertRows("leads", payload, "id, project_id, stage", (lead, why) => leftOff.push(reported(lead, "Not saved", why)));
     errors += inserted.filter((r) => !r).length;
     imported += inserted.filter(Boolean).length;
 
@@ -540,28 +563,49 @@ export async function importLeadsCsv(prevState, formData) {
     }
   }
 
+  // What the import's review shows (Sean, Dec 2026: "a quick import audit"), kept with the batch.
+  const counted = (map, max = 5000) => [...map].sort((a, b) => b[1] - a[1]).slice(0, max).map(([text, n]) => ({ text, n }));
+  const report = {
+    carriers: counted(unmatchedCarriers),
+    results: counted(unknownResults, 500),
+    people: counted(unknownPeople, 500),
+    notSaved: counted(failures, 50),
+    leftOff: leftOff.slice(0, MAX_REPORTED),
+    noDate,
+    blank: skipped,
+  };
+  const batch = {
+    file_name: file.name,
+    source: listSource,
+    project_id: projectId,
+    row_count: rows.length - 1 + duplicates,
+    imported_count: imported,
+    error_count: errors,
+    duplicate_count: duplicates,
+    removed_count: removedBefore,
+    existing_count: existing,
+    other_count: onOthers,
+    status: imported > 0 ? "completed" : "failed",
+    imported_by: me?.id ?? null,
+  };
+  // Before the database has the review's column (20270326100000_import_report.sql): the batch without it.
+  let reviewKept = true;
+  const recordBatch = async () => {
+    const first = await supabase.from("import_batches").insert({ ...batch, report }).select("id").single();
+    if (first.error?.code !== "PGRST204") return first;
+    reviewKept = false;
+    return supabase.from("import_batches").insert(batch).select("id").single();
+  };
+
   // Share the new names out across each project's account managers (each
   // project on its own, so both at once), and record the batch meanwhile.
-  const [splits, { error: batchError }] = await Promise.all([
+  const [splits, { data: batchRow, error: batchError }] = await Promise.all([
     Promise.all([...new Set([projectId, project.appt_project_id, toDbDev ? feeder?.id : null].filter(Boolean))].map(async (id) => {
       const { data: split, error: splitError } = await supabase.rpc("distribute_project_names", { p_project_id: id });
       if (splitError) console.error("[import] distribution failed:", splitError.message);
       return { id, reps: splitError ? 0 : split?.reps ?? 0 };
     })),
-    supabase.from("import_batches").insert({
-      file_name: file.name,
-      source: listSource,
-      project_id: projectId,
-      row_count: rows.length - 1 + duplicates,
-      imported_count: imported,
-      error_count: errors,
-      duplicate_count: duplicates,
-      removed_count: removedBefore,
-      existing_count: existing,
-      other_count: onOthers,
-      status: imported > 0 ? "completed" : "failed",
-      imported_by: me?.id ?? null,
-    }),
+    recordBatch(),
   ]);
   const assigned = splits.find((s) => s.id === projectId)?.reps ?? 0;
   if (batchError) return fail(batchError);
@@ -579,5 +623,5 @@ export async function importLeadsCsv(prevState, formData) {
   const carriers = [...unmatchedCarriers].sort((a, b) => b[1] - a[1]).slice(0, 50).map(([text, n]) => ({ text, n }));
   const carriersBlank = [...unmatchedCarriers.values()].reduce((sum, n) => sum + n, 0);
   const notSaved = [...failures].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([text, n]) => ({ text, n }));
-  return ok({ notSaved, toDbDev, dbDevProject: toDbDev ? feeder?.name : null, people, carriers, carriersBlank, imported, errors, details, appointments, noDateAppts, assigned, total: rows.length - 1 + duplicates, unknown, duplicates, deletions, removed: removedBefore, existing, others: onOthers, places });
+  return ok({ batchId: batchRow?.id ?? null, reviewed: Boolean(batchRow) && reviewKept, notSaved, toDbDev, dbDevProject: toDbDev ? feeder?.name : null, people, carriers, carriersBlank, imported, errors, details, appointments, noDateAppts, assigned, total: rows.length - 1 + duplicates, unknown, duplicates, deletions, removed: removedBefore, existing, others: onOthers, places });
 }

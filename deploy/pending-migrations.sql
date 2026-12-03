@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-01: 34 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-03: 36 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -3100,6 +3100,48 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270325100000_xdate_lead_is_lead.sql
+-- ==============================================================================================================
+
+-- The old system's DB Dev results (Sean, Dec 2026: "X-Date-Lead = Lead, X-Date Hot Lead = Lead-Hot Lead"):
+-- X-Date-Lead imports as a plain Lead, not a Lead-Hot Lead (20270227100000_old_result_names.sql had it so).
+-- X-Date Hot Lead stays a Lead-Hot Lead. The old names are taken off any other DB Dev result first.
+-- Safe to run more than once.
+
+do $$
+declare
+  v_lead text[] := array['x-date-lead', 'x-date lead', 'xdate lead', 'xdate-lead'];
+  v_target bigint;
+begin
+  select id into v_target from public.call_results
+   where project_type = 'DBDV' and name = 'Lead'
+   limit 1;
+  if v_target is null then
+    raise warning 'No DB Dev result named Lead: X-Date-Lead left as it is';
+    return;
+  end if;
+  update public.call_results set aliases = array(select a from unnest(aliases) a where a <> all (v_lead))
+   where project_type = 'DBDV' and id <> v_target and aliases && v_lead;
+  update public.call_results set aliases = array(select distinct a from unnest(coalesce(aliases, '{}') || v_lead) a order by a)
+   where id = v_target;
+end $$;
+
+-- ==============================================================================================================
+-- 20270326100000_import_report.sql
+-- ==============================================================================================================
+
+-- The import review (Sean, Dec 2026: "an import review/report that might help during this migration period… the #
+-- of carriers that weren't recognized… if it could kick it out as an export… Same with the names left off, missed,
+-- etc… kind of a quick import audit"): what each import left out and why, kept with its batch to open later.
+--
+--   report   { carriers: [{text, n}], results: [{text, n}], people: [{text, n}], notSaved: [{text, n}],
+--              leftOff: [{company, phone, city, state, why, where}], noDate: [{company, phone, said}], blank: n }
+--
+-- Read and written as the batch is (managers and administrators). Safe to run more than once.
+
+alter table public.import_batches add column if not exists report jsonb;
 
 -- Every API sees the new tables and functions at once.
 notify pgrst, 'reload schema';

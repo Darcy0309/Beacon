@@ -25,7 +25,8 @@ export async function listImports(params) {
         paged(
           supabase
             .from("import_batches")
-            .select(`*, project:projects${inner(Boolean(p.filters?.project))}(id, name)`, { count: "exact" })
+            // Not the review (report): a list of batches needs only their counts.
+            .select(`id, file_name, row_count, imported_count, error_count, status, created_at, project:projects${inner(Boolean(p.filters?.project))}(id, name)`, { count: "exact" })
             .order("created_at", { ascending: false })
             .order("id", { ascending: false }),
           p,
@@ -89,4 +90,34 @@ export async function getCheckProjects() {
       status: one(p.status)?.name ?? null,
     };
   });
+}
+
+/**
+ * One import's review (Sean, Dec 2026): the batch, its project and who ran it, and what it left out and why (null
+ * for one made before reviews were kept, or before the database has them).
+ */
+export async function getImportReview(id) {
+  const supabase = await createClient();
+  const columns = "id, file_name, source, row_count, imported_count, error_count, duplicate_count, removed_count, existing_count, other_count, status, created_at, project:projects(id, name), by:users!import_batches_imported_by_fkey(first_name, last_name)";
+  let { data, error } = await supabase.from("import_batches").select(`${columns}, report`).eq("id", Number(id)).maybeSingle();
+  // Before 20270326100000_import_report.sql: the batch without a review.
+  if (error?.code === "42703") ({ data, error } = await supabase.from("import_batches").select(columns).eq("id", Number(id)).maybeSingle());
+  if (error) throw error;
+  if (!data) return null;
+  const by = one(data.by);
+  return {
+    id: data.id,
+    file: data.file_name,
+    source: data.source,
+    when: dateTime(data.created_at),
+    status: IMPORT_LABEL[data.status] ?? data.status,
+    project: one(data.project)?.name ?? "—",
+    projectId: one(data.project)?.id ?? null,
+    by: by ? [by.first_name, by.last_name].filter(Boolean).join(" ") : null,
+    counts: {
+      rows: data.row_count ?? 0, imported: data.imported_count ?? 0, skipped: data.error_count ?? 0, duplicates: data.duplicate_count ?? 0,
+      removed: data.removed_count ?? 0, existing: data.existing_count ?? 0, others: data.other_count ?? 0,
+    },
+    report: data.report ?? null,
+  };
 }
