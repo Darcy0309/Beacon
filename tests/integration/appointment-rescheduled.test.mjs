@@ -122,7 +122,8 @@ try {
   const none = await record(mike, C, "Appointment-Rescheduled", { date: day(3), time: "9:00 AM" });
   check("no appointment to reschedule", /no appointment to reschedule/i.test(none.error?.message ?? ""), none.error?.message);
   const theirs = await record(sean, A, "Appointment-Rescheduled", { date: day(12), time: "9:00 AM" });
-  check("not someone else's", /not on your call list/i.test(theirs.error?.message ?? ""), theirs.error?.message);
+  // Another manager's appointment, refused (Dec 2026: an appointment's results are its own manager's).
+  check("not someone else's", /Only the manager who set this appointment/i.test(theirs.error?.message ?? ""), theirs.error?.message);
 } finally {
   if (made.length) {
     const ids = made.join(",");
