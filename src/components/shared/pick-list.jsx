@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ListChecks, Loader2, Plus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,13 +23,24 @@ import { cn } from "@/lib/utils";
  *
  * `onAddNew(text)` (Sean, Nov 2026: a carrier not on the list yet): the find box always shows, and a name it finds
  * nothing for can be added (`addLabel`, e.g. "carrier"); `onAddNew` resolves to the name added (its options then
- * include it), which is chosen, or to null.
+ * include it), which is chosen, or to null. A New button beside the drop-down (Sean, Dec 2026: "I still write down
+ * ones that aren't showing and go back to the insurance company tab to add them") opens the find box ready to type:
+ * one on the list is picked from it, one not is added.
  */
 export default function PickList({ name, options, value, onChange, placeholder = "Add…", empty = "None chosen yet", sorted = false, invalid, id, label, columns = false, "aria-describedby": describedBy, onAddNew = null, addLabel = "choice" }) {
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState("");
   const [adding, setAdding] = useState(false);
   const panelId = useId();
+  // The find box, focused when New opens the list.
+  const findRef = useRef(null);
+  const [focusFind, setFocusFind] = useState(false);
+  useEffect(() => {
+    if (open && focusFind) {
+      findRef.current?.focus();
+      setFocusFind(false);
+    }
+  }, [open, focusFind]);
   const order = (list) => (sorted ? options.filter((o) => list.includes(o)).concat(list.filter((v) => !options.includes(v))) : list);
   const add = (v) => v && !value.includes(v) && onChange(order([...value, v]));
   const remove = (v) => onChange(value.filter((x) => x !== v));
@@ -72,9 +83,9 @@ export default function PickList({ name, options, value, onChange, placeholder =
       ) : (
         <p className="px-1 py-0.5 text-xs text-muted-foreground">{empty}</p>
       )}
-      <div className="mt-1.5 flex gap-1.5">
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
         <Select id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid || undefined} value="" onChange={(e) => add(e.target.value)}
-          disabled={!left.length} className="h-8 min-w-0 flex-1 text-xs">
+          disabled={!left.length} className="h-8 min-w-0 flex-1 basis-40 text-xs">
           <option value="">{left.length ? placeholder : "All chosen"}</option>
           {left.map((o) => <option key={o} value={o}>{o}</option>)}
         </Select>
@@ -82,6 +93,11 @@ export default function PickList({ name, options, value, onChange, placeholder =
           aria-expanded={open} aria-controls={panelId} data-pick-open className="h-8 shrink-0 text-xs">
           <ListChecks /> Check list <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
         </Button>
+        {onAddNew ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => { setOpen(true); setFocusFind(true); }} data-pick-new className="h-8 shrink-0 text-xs">
+            <Plus /> New {addLabel}
+          </Button>
+        ) : null}
       </div>
       {open ? (
         <div id={panelId} data-pick-panel className="mt-1.5 rounded-md border border-[var(--panel-border)] bg-muted/20">
@@ -89,7 +105,7 @@ export default function PickList({ name, options, value, onChange, placeholder =
             {options.length > 12 || onAddNew ? (
               <div className="relative min-w-0 flex-1 basis-40">
                 <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find…"
+                <Input ref={findRef} value={find} onChange={(e) => setFind(e.target.value)} placeholder={onAddNew ? `Find or add a ${addLabel}…` : "Find…"}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (canAdd && !shown.length && !adding) addNew(); } }} aria-label={label ? `${label}: find` : "Find"}
                   className="h-8 pl-7 text-xs" data-pick-find />
               </div>

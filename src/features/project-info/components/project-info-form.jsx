@@ -232,7 +232,7 @@ export default function ProjectInfoForm({ info, carriers: carrierNames = [], act
       </Group>
 
       <Group view={view} title="Carriers" icon={Landmark} group="carriers"
-        hint={addCarriers ? "Pick each one from the drop-down, or open the Check list to tick several at once. One not on the list: find it there and Add it."
+        hint={addCarriers ? "Pick each one from the drop-down, or open the Check list to tick several at once. One not on the list: New carrier adds it to the Insurance Cos. list and picks it."
           : carriers.length ? "Pick each one from the drop-down, or open the Check list to tick several at once." : "The carrier list is empty: an administrator loads it under Insurance Cos."}>
         {on("info_top_carriers") ? (
         <Field label={L("info_top_carriers", "Top carriers you will use")} error={fe("top_carriers")} className="sm:col-span-2">
