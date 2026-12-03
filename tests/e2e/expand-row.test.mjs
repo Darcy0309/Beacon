@@ -104,23 +104,12 @@ try {
   await proj.go(`/projects/${project}`, 6000);
   const PROW = "[data-project-cards]";
   await until(() => proj.ev(`document.querySelectorAll('${PROW} > *').length === 2`));
-  await proj.ev(`document.querySelector('${PROW}').scrollIntoView({ block: 'center' })`);
-  await sleep(600);
-  const before = await boxes(proj, PROW);
-  check("the call results the wider, 3 to 2, and the two as tall", Math.abs(before[0].w / before[1].w - 1.5) < 0.05 && before[0].h === before[1].h, JSON.stringify(before));
-  const still = async (sel) => {
-    await proj.hover(sel);
-    await sleep(900);
-    const b = await boxes(proj, PROW);
-    const glow = await proj.ev(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).boxShadow`);
-    return b.every((x, i) => Math.abs(x.w - before[i].w) <= 1 && !x.dim) && !/rgb/.test(glow) ? null : `${JSON.stringify(b)} ${glow}`;
-  };
-  const calMoved = await still("[data-calendar-tile]");
-  check("pointed at, the calendar holds still: no wider, no glow, the call results not dimmed", !calMoved, calMoved);
-  const resMoved = await still("[data-result-breakdown]");
-  check("…and so do the call results", !resMoved, resMoved);
+  const stacked = await boxes(proj, PROW);
+  check("the call results, then the whole calendar, each the page's width (Sean, Dec 2026)", Math.abs(stacked[0].w - stacked[1].w) <= 1, JSON.stringify(stacked));
 
   section("A project: the call results' slices and their lines");
+  await proj.ev(`document.querySelector('[data-result-breakdown]').scrollIntoView({ block: 'center' })`);
+  await sleep(600);
   const first = await proj.ev(`document.querySelector('[data-result-breakdown] [data-slice]').dataset.slice`);
   const state = () => proj.ev(`(() => {
     const on = [...document.querySelectorAll('[data-result-breakdown] [data-active]')].map((e) => (e.dataset.slice ? 'slice:' + e.dataset.slice : 'row:' + e.dataset.resultRow));
@@ -143,7 +132,7 @@ try {
   const second = await proj.ev(`document.querySelectorAll('[data-result-breakdown] [data-result-row]')[1]?.dataset.resultRow ?? null`);
   if (second) {
     await proj.hover(`[data-result-breakdown] [data-result-row=${JSON.stringify(second)}]`);
-    const fromRow = await until(async () => { const s = await state(); return s.on.includes(`slice:${second}`) && s.moved ? s : null; }, { timeout: 3000 });
+    const fromRow = await until(async () => { const s = await state(); return s.on.includes(`slice:${second}`) && s.moved && s.dimmed ? s : null; }, { timeout: 3000 });
     check("…and a line pointed at brings its slice out, the rest dimmed", Boolean(fromRow) && fromRow.on.includes(`row:${second}`) && fromRow.dimmed === true, JSON.stringify(fromRow ?? await state()));
   }
   await away(proj);

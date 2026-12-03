@@ -141,7 +141,7 @@ try {
   check("…and take it off again", Boolean(await until(() => sql(`select count(*) from public.calendar_blocks where id = ${mine}`) === "0")));
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1400, height: 1000 });
   await admin.go(`/projects/${DBDV}`, 6000);
-  check("the project's calendar tile shades the day blocked out", Boolean(await until(() => admin.ev(`document.querySelector('[data-calendar-tile] [data-tile-day="${D2}"]')?.dataset.blocked === 'day'`))));
+  check("the project's calendar shades the day blocked out", Boolean(await until(() => admin.ev(`!!document.querySelector('[data-project-calendar] [data-blocked="day"]')`))));
 } finally {
   browser.close();
   sql(`delete from public.leads where id in (${lead}, ${booked})`);

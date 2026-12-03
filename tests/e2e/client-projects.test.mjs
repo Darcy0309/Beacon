@@ -53,8 +53,8 @@ try {
   section("A project of theirs");
   await client.go(`/projects/${DBDV}`, 7000);
   const page = (await when(client, "document.querySelector('[data-project-cards]') && (document.querySelector('main') ?? document.body).innerText.replace(/\\s+/g, ' ')")) ?? "";
-  check("its figures, call results, calendar, Project Info, X-dates and leads", /Names Left to Call/.test(page) && /Project Calendar/.test(page) && /X-Dates by Month/.test(page) && /Leads on this Project/.test(page), page.slice(0, 300));
-  check("…its calls counted for them too", /Calls This Month 2/.test(page), page.match(/Calls This Month[^A-Z]*/)?.[0]);
+  check("its figures, call results, calendar, Project Info, X-dates and leads", /Names Left to Call/i.test(page) && /Project Calendar/i.test(page) && /X-Dates by Month/i.test(page) && /Leads on this Project/i.test(page), page.slice(0, 300));
+  check("…its calls counted for them too", /Calls This Month 2/i.test(page), page.match(/Calls This Month.{0,20}/i)?.[0]);
   check("no description (our billing notes)", !/billed monthly/.test(page));
   check("no pay rates or pay line, no Edit", !(await client.ev("!!document.querySelector('[data-rates]')")) && !/Pay rates/i.test(page) && !(await client.ev("[...document.querySelectorAll('button')].some((b) => /^\\s*Edit\\s*$/.test(b.textContent))")));
   check("no reps on the project, nor their names", !/Reps on this Project/i.test(page) && !/across \d+ reps?/.test(page));

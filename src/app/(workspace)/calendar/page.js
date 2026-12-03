@@ -3,7 +3,8 @@ import CalendarView from "@/features/appointments/components/calendar-view";
 import { clientProjectIds, getCalendarMonth, getCalendarRange } from "@/features/appointments/queries";
 import { ownsClients } from "@/features/clients/queries";
 import { getSalesReps } from "@/features/users/queries";
-import { addDays, addMonths, formatIso, formatRange, isIsoDate, makeIso, monthEnd, monthGrid, monthStart, weekdayOf } from "@/lib/dates";
+import { addDays, addMonths, isIsoDate, makeIso, monthEnd, monthGrid, monthStart, weekdayOf } from "@/lib/dates";
+import { CALENDAR_VIEWS, calendarFrame } from "@/lib/calendar-frame";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
 import Link from "@/components/shared/intent-link";
 import { getCalendarScope } from "@/features/stats/queries";
@@ -17,15 +18,13 @@ import { getCurrentUser } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
 
-const VIEWS = ["day", "week", "month"];
-
 export default async function CalendarPage({ searchParams }) {
   const sp = await searchParams;
   // The business's today, not the server's: the server runs on UTC, where a
   // US evening is already tomorrow. Every date below is a "YYYY-MM-DD" string.
   const [today, timeZone] = await Promise.all([getBusinessToday(), getBusinessTimeZone()]);
 
-  const view = VIEWS.includes(sp?.view) ? sp.view : "month";
+  const view = CALENDAR_VIEWS.includes(sp?.view) ? sp.view : "month";
   // ?d=YYYY-MM-DD anchors every view; ?m=YYYY-MM still works for month links.
   let anchor = isIsoDate(sp?.d) ? sp.d : null;
   if (!anchor && /^\d{4}-\d{2}$/.test(sp?.m ?? "")) {
@@ -88,37 +87,10 @@ export default async function CalendarPage({ searchParams }) {
   const blockedDays = blocks
     ? Object.fromEntries(Object.entries(dayMarks({ blocks }, monthGrid(shown.from)[0], shown.to)).map(([d, m]) => [d, m.blocked]))
     : null;
-  const viewHrefs = Object.fromEntries(VIEWS.map((v) => [v, href(v, anchor)]));
 
-  let data, days, title, prev, next;
-
-  if (view === "month") {
-    data = shownData;
-    title = formatIso(anchor, "month");
-    prev = href("month", addMonths(monthStart(anchor), -1));
-    next = href("month", addMonths(monthStart(anchor), 1));
-    days = null;
-  } else {
-    const span = view === "day" ? 1 : 7;
-    const start = rangeStart;
-    const end = rangeEnd;
-    data = shownData;
-
-    days = Array.from({ length: span }, (_, i) => {
-      const d = addDays(start, i);
-      return {
-        date: d,
-        dow: formatIso(d, "weekday"),
-        dayNum: Number(d.slice(8, 10)),
-        isToday: d === today,
-        href: href("day", d),
-      };
-    });
-
-    title = view === "day" ? formatIso(anchor, "full") : formatRange(start, end);
-    prev = href(view, addDays(start, -span));
-    next = href(view, addDays(start, span));
-  }
+  const data = shownData;
+  const frame = calendarFrame({ view, anchor, today, href });
+  const { title } = frame;
 
   return (
     <>
@@ -157,22 +129,14 @@ export default async function CalendarPage({ searchParams }) {
           </div>
         ) : null}
         <CalendarView
+          {...frame}
           view={view}
-          title={title}
           count={data.count}
           rows={data.rows}
           byDate={data.byDate ?? null}
           byDay={data.byDay ?? null}
-          days={days}
-          year={year}
-          month={month}
           today={today}
           timeZone={timeZone}
-          todayDay={anchor.slice(0, 7) === today.slice(0, 7) ? Number(today.slice(8, 10)) : null}
-          prev={prev}
-          next={next}
-          todayHref={href(view, today)}
-          viewHrefs={viewHrefs}
           dayHrefBase={`/calendar?${only}view=day&d=`}
           monthHrefBase={`/calendar?${only}view=month&d=`}
           focusIds={focusIds}

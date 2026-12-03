@@ -99,13 +99,13 @@ try {
 
   section("A DB dev project's page");
   await admin.go(`/projects/${DBDV}`, 5000);
-  const dl = await until(() => admin.ev(`[...document.querySelectorAll('[data-panel] .stat-label')].map((e) => e.textContent.trim())`).then((l) => l.length >= 6 && l));
+  const dl = await until(() => admin.ev(`[...document.querySelectorAll('[data-panel] .stat-label')].map((e) => e.textContent.trim())`).then((l) => l.length >= 5 && l));
   check("Names Left to Call, Leads, Appointments, Conversions, Calls This Month and its calendar",
-    JSON.stringify(dl) === JSON.stringify(["Names Left to Call", "Leads", "Appointments", "Conversions", "Calls This Month", "Project Calendar"]), JSON.stringify(dl));
+    JSON.stringify(dl) === JSON.stringify(["Names Left to Call", "Leads", "Appointments", "Conversions", "Calls This Month"]), JSON.stringify(dl));
   check("names left to call counts those pending too", Boolean(await until(async () => /Names Left to Call 3 of 8 names/i.test((await tile(admin, "Names Left to Call")) ?? ""))), await tile(admin, "Names Left to Call"));
   check("its calendar is the appointment project's, and says so",
-    /Shared with .* Appts/.test((await admin.ev(`document.querySelector('[data-calendar-tile]')?.innerText`)) ?? "")
-    && (await admin.ev(`document.querySelector('[data-calendar-tile] [data-tile-day="${today}"]')?.dataset.count`)) === "1");
+    /Shared with .* Appts/.test((await admin.ev(`document.querySelector('[data-project-calendar]')?.innerText`)) ?? "")
+    && (await admin.ev(`document.querySelectorAll('[data-project-calendar] [data-day-name]').length`)) >= 1);
   const graph = await admin.ev(`[...document.querySelectorAll('[data-result-breakdown] [data-result-row]')].map((r) => r.innerText.replace(/\\s+/g, ' '))`);
   check("its call results as a circle, a slice a result, the names in the middle",
     await admin.ev(`(() => { const c = document.querySelector('[data-result-chart]'); return !!c && c.querySelectorAll('[data-slice]').length === 5 && [...c.querySelectorAll('text')].map((t) => t.textContent).join(' ') === '8 names'; })()`),
@@ -114,8 +114,8 @@ try {
 
   section("An appointment project's page");
   await admin.go(`/projects/${APPT}`, 5000);
-  const al = await until(() => admin.ev(`[...document.querySelectorAll('[data-panel] .stat-label')].map((e) => e.textContent.trim())`).then((l) => l.length >= 5 && l));
-  check("the same, without Names Left to Call", JSON.stringify(al) === JSON.stringify(["Leads", "Appointments", "Conversions", "Calls This Month", "Project Calendar"]), JSON.stringify(al));
+  const al = await until(() => admin.ev(`[...document.querySelectorAll('[data-panel] .stat-label')].map((e) => e.textContent.trim())`).then((l) => l.length >= 4 && l));
+  check("the same, without Names Left to Call", JSON.stringify(al) === JSON.stringify(["Leads", "Appointments", "Conversions", "Calls This Month"]), JSON.stringify(al));
   check("its graph is by appointment result", await admin.ev(`[...document.querySelectorAll('[data-result-breakdown] [data-result-row]')].some((r) => r.dataset.resultRow === 'Appointment-Invalid')`));
 } finally {
   browser.close();

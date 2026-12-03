@@ -47,12 +47,12 @@ import { getClientAppointments } from "@/features/appointments/queries";
 import ClientAppointments from "@/features/appointments/components/client-appointments";
 import { getPayRules } from "@/features/pay/queries";
 import { specialPayLabel } from "@/lib/pay";
-import { getAppointmentDays, getBlockedDays, getCalendarScope, getLeadStats, getResultBreakdown } from "@/features/stats/queries";
-import CalendarTile from "@/features/stats/components/calendar-tile";
+import { getCalendarScope, getLeadStats, getResultBreakdown } from "@/features/stats/queries";
+import ProjectCalendarSection from "@/features/calendar/components/project-calendar-section";
 import ClearList from "@/features/projects/components/clear-list";
 import ConversionLines from "@/features/stats/components/conversion-lines";
 import ResultBreakdown from "@/features/stats/components/result-breakdown";
-import { MONTHS, addDays, addMonths, formatIso, formatRange, isIsoDate, monthEnd, monthStart } from "@/lib/dates";
+import { MONTHS, addDays, formatIso, formatRange, isIsoDate } from "@/lib/dates";
 import { pctLabel } from "@/lib/lead-stats";
 import { getCurrentUser } from "@/lib/server/session";
 import ProjectBestTimes from "@/features/best-times/components/project-best-times";
@@ -87,17 +87,11 @@ export default async function ProjectDetail({ params, searchParams }) {
   const meP = getCurrentUser();
   const todayP = getBusinessToday();
   const role = (me) => ({ admin: me?.role === "admin", canManage: me?.role === "admin" || me?.role === "manager", client: me?.role === "client" });
-  // The months its calendar shows: the one before this, this, and the three after.
-  const span = (today) => ({ first: addMonths(monthStart(today), -1), last: monthEnd(addMonths(monthStart(today), 3)) });
   // Counted by call result, as on the client's page; and the project's calendar (a DB dev
   // project shares the one of the appointment project it promotes to).
   const scopeP = getCalendarScope({ projectId: pid });
-  const daysP = Promise.all([scopeP, todayP]).then(([scope, today]) => Promise.all([
-    getAppointmentDays({ projectIds: scope?.ids ?? [pid], from: span(today).first, to: span(today).last }),
-    getBlockedDays({ projectIds: scope?.ids ?? [pid], from: span(today).first, to: span(today).last }),
-  ]));
 
-  const [me, p, overview, team, leads, options, staff, xdates, today, payRules, callResults, info, carriers, { total: s }, results, scope, [days, blocked], monthCounts, funding, bestTimes] = await Promise.all([
+  const [me, p, overview, team, leads, options, staff, xdates, today, payRules, callResults, info, carriers, { total: s }, results, scope, monthCounts, funding, bestTimes] = await Promise.all([
     meP,
     getProject(id),
     getProjectOverview(id),
@@ -114,7 +108,6 @@ export default async function ProjectDetail({ params, searchParams }) {
     getLeadStats({ projectId: pid }),
     getResultBreakdown(pid),
     scopeP,
-    daysP,
     // This month's, for a goal a month (managers and administrators read it).
     meP.then((me) => (role(me).canManage ? getProjectMonthCounts([pid]) : {})),
     // Program Funding (client, Nov 2026): the administrators'.
@@ -137,7 +130,6 @@ export default async function ProjectDetail({ params, searchParams }) {
   // A client's people (Sean, Oct 2026): their own project (Row Level Security), without its description (our billing
   // notes), pay, Edit, its reps or the Assigned filter.
   const { admin, canManage, client } = role(me);
-  const calendar = span(today);
   const dbdev = p.type === "DBDV";
 
   const raw = p.raw ?? {};
@@ -283,12 +275,11 @@ export default async function ProjectDetail({ params, searchParams }) {
           ))}
         </div>
 
-        {/* Side by side, the call results the wider (3 to 2); they hold still when pointed at (Sean, Oct 2026). */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]" data-project-cards>
-          <ResultBreakdown rows={results} type={p.type} />
-          <CalendarTile label="Project Calendar" days={days} blocked={blocked} today={today} first={calendar.first} last={calendar.last} query={`project=${p.id}`}
-            note={scope?.shared ? `Shared with ${scope.label}, where this project's appointments go.` : "Only this project's appointments."}
-            className="animate-pop-in" style={{ animationDelay: `${tiles.length * 60}ms` }} />
+        <div className="space-y-4" data-project-cards>
+        <ResultBreakdown rows={results} type={p.type} />
+
+        {/* The whole calendar (Sean, Dec 2026), in place of a small one that only counted. */}
+        <ProjectCalendarSection projectId={pid} scope={scope} today={today} timeZone={await getBusinessTimeZone()} params={otherParams(sp, "cv", "cd")} cv={sp?.cv} cd={sp?.cd} />
         </div>
 
         {bestTimes ? <ProjectBestTimes projectId={p.id} data={bestTimes} /> : null}

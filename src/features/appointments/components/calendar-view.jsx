@@ -621,7 +621,7 @@ function Block({ a, dense = false, compact = false }) {
 /* --------------------------------------------------------------------------
    Month: heat-mapped grid with a side panel for the selected day.
    -------------------------------------------------------------------------- */
-function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBase, focusIds = [], blockedDays = null, blocks = null, notes = null, today = null }) {
+function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBase, focusIds = [], blockedDays = null, blocks = null, notes = null, today = null, monthList = true }) {
   // Each day's appointments as the dashboard's calendar marks them (Sean, Oct 2026): confirmed or
   // gone by in the accent, still to come and not confirmed yet in the awaiting colour.
   const kinds = useMemo(() => {
@@ -827,7 +827,7 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
         </TipLayer>
       </Card>
 
-      <MonthList title={title} groups={groups} label={label} tips={tips} onDay={setSelected} />
+      {monthList ? <MonthList title={title} groups={groups} label={label} tips={tips} onDay={setSelected} /> : null}
     </div>
   );
 }
