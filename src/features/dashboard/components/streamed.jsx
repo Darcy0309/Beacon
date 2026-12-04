@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Card } from "@/components/ui/card";
+import { keepServerError } from "@/lib/server/keep-error";
 
 /**
  * A dashboard section sent on its own (Dec 2026: the page waited for its slowest read before showing anything, and on
@@ -22,7 +23,8 @@ async function Resolve({ name, load, render }) {
   } catch (err) {
     // A request's own end (a redirect, not found) is not a failure: Next handles it.
     if (err?.digest && /^(NEXT_|DYNAMIC_SERVER_USAGE)/.test(String(err.digest))) throw err;
-    console.error(`[dashboard] ${name}`, err?.message ?? err);
+    // Kept as a page's error is: the page still shows, so Next doesn't keep it.
+    await keepServerError(err, { path: "/", component: `dashboard section ${name}` });
     return <SectionFailed />;
   }
   return out;

@@ -57,30 +57,53 @@ const GATEWAY_ERRORS = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
 // Only the names: no filter values, so nothing anyone typed or stored.
 const QUERY_LOG = process.env.LIGHTHOUSE_QUERY_LOG === "1";
 
+/** A call by its names: the table or function, the columns read and what it's filtered by (not the values). */
+function describe(url, method) {
+  const u = new URL(url);
+  const select = u.searchParams.get("select");
+  const filters = [...u.searchParams.keys()].filter((k) => !["select", "order", "limit", "offset"].includes(k));
+  return `${method} ${u.pathname.replace(/^\/(rest|auth)\/v1/, "")}`
+    + `${select ? ` select=${select.length > 140 ? `${select.slice(0, 140)}…` : select}` : ""}`
+    + `${filters.length ? ` by ${filters.join(",")}` : ""}`;
+}
+
 function logQuery(url, method, started, res) {
   try {
-    const u = new URL(url);
-    const select = u.searchParams.get("select");
-    const filters = [...u.searchParams.keys()].filter((k) => !["select", "order", "limit", "offset"].includes(k));
     const rows = res?.headers.get("content-range")?.split("/")[1];
     const size = res?.headers.get("content-length");
-    console.log(`[db] ${String(Date.now() - started).padStart(5)}ms ${method} ${u.pathname.replace(/^\/(rest|auth)\/v1/, "")}`
-      + `${select ? ` select=${select.length > 140 ? `${select.slice(0, 140)}…` : select}` : ""}`
-      + `${filters.length ? ` by ${filters.join(",")}` : ""}${rows && rows !== "*" ? ` total=${rows}` : ""}${size ? ` ${size}b` : ""} ${res?.status ?? "failed"}`);
+    console.log(`[db] ${String(Date.now() - started).padStart(5)}ms ${describe(url, method)}`
+      + `${rows && rows !== "*" ? ` total=${rows}` : ""}${size ? ` ${size}b` : ""} ${res?.status ?? "failed"}`);
   } catch {
     // A log line is never worth a failed query.
   }
 }
 
+/**
+ * A call the database gave up on (57014, its time limit; Dec 2026: pages failing all morning, and the error kept only
+ * said a statement ran too long, not which): kept in client_errors by its names, with how long it ran. Not waited for.
+ */
+async function keepTimeout(url, method, started, res) {
+  try {
+    if (res.status < 500 || url.includes("/client_errors")) return;
+    const body = await res.clone().text();
+    if (!body.includes("57014")) return;
+    const { keepServerError } = await import("@/lib/server/keep-error");
+    await keepServerError({ code: "57014", message: `statement timeout after ${Date.now() - started}ms: ${describe(url, method)}` }, { component: "query timeout" });
+  } catch {
+    // Best effort.
+  }
+}
+
 export async function supabaseFetch(url, init = {}) {
-  if (!QUERY_LOG) return supabaseFetchUnlogged(url, init);
+  const method = String(init.method ?? "GET").toUpperCase();
   const started = Date.now();
   let res;
   try {
     res = await supabaseFetchUnlogged(url, init);
+    keepTimeout(url, method, started, res);
     return res;
   } finally {
-    logQuery(url, String(init.method ?? "GET").toUpperCase(), started, res);
+    if (QUERY_LOG) logQuery(url, method, started, res);
   }
 }
 
