@@ -100,6 +100,13 @@ export async function saveUser(prevState, formData) {
     delete payload.project_scope;
   }
 
+  // An administrator's notifications: all, or only their own clients' (Sean, Dec 2026). Needs migration 20270330: until
+  // it has run on a database, the account saves without it.
+  if (payload.role === "admin" && formData.has("admin_notices_shown")) {
+    const { error: noNotices } = await supabase.from("users").select("admin_notices").limit(1);
+    if (!noNotices) payload.admin_notices = s(formData, "admin_notices") === "all" ? "all" : "rep";
+  }
+
   // An extension rings one person (Sean, Nov 2026: the managers' line): nobody else active may have it.
   if (payload.phone_ext) {
     let others = supabase.from("users").select("first_name, last_name").eq("phone_ext", payload.phone_ext).neq("status", "disabled").is("deleted_at", null).limit(1);

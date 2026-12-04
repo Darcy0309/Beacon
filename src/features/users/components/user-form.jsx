@@ -276,6 +276,25 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
               </fieldset>
             ) : null}
 
+            {/* Sean, Dec 2026: an administrator gets the notifications about their own clients, or (ticked) all of them. */}
+            {role === "admin" ? (
+              <div className="sm:col-span-2">
+                <input type="hidden" name="admin_notices_shown" value="1" />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="admin_notices" value="all" data-admin-notices
+                    defaultChecked={(state?.values?.admin_notices ?? user?.admin_notices) === "all"}
+                    key={`${user?.id ?? "new"}-${user?.admin_notices}`}
+                    className="mt-0.5 size-4 accent-[var(--primary)]" />
+                  <span>
+                    All notifications
+                    <span className="block text-xs text-muted-foreground">
+                      Unticked: only those about the clients they&apos;re the Sales Rep for (or follow), and their own leads and appointments. Messages to them always come through.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            ) : null}
+
             {paid ? (
               <>
                 <Field label="Pay" error={fe("pay_model")} className="sm:col-span-2"

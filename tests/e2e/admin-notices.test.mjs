@@ -1,0 +1,116 @@
+/**
+ * An administrator's notifications: their own clients', or all (Sean, Dec 2026: "Im logged in as Mike and just
+ * noticed he had 37 notifications from all the imports, appointments that were set, confirmations, etc for all of my
+ * clients… add a checkmark at the user level for Admins for all or sales rep notifications… default to sales rep only").
+ *
+ * Two administrators of its own: one left as they start (their own clients'), the Sales Rep of one client; one set to
+ * all. What goes to all the administrators reaches the first only for their client; messages and what is sent to
+ * them in particular always do. On Users, the tick sets it.
+ *
+ * Removes everything it made.
+ *
+ *   node tests/run.mjs tests/e2e/admin-notices.test.mjs
+ */
+import { check, finish, section, sleep, until } from "../support/assert.mjs";
+import { sql, lit } from "../support/db.mjs";
+import { launchBrowser } from "../support/browser.mjs";
+
+const TAG = `ADN ${Date.now()}`;
+const tag = TAG.replace(" ", "").toLowerCase();
+const user = (who, notices) => Number(sql(`insert into public.users (first_name, last_name, email, role, status${notices ? ", admin_notices" : ""})
+  values (${lit(TAG)}, ${lit(who)}, ${lit(`${tag}.${who.toLowerCase()}@beacon.test`)}, 'admin', 'active'${notices ? `, ${lit(notices)}` : ""}) returning id`));
+const REP = user("Rep");
+const ALL = user("All", "all");
+const typeId = (code) => sql(`select id from public.project_types where code=${lit(code)}`);
+const company = (name, rep) => Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} ${name}`)}, ${rep ?? "null"}) returning id`));
+const project = (co, name) => Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} ${name}`)}, ${co}, ${typeId("APPT")}, 1) returning id`));
+const MINE = company("Theirs", REP);
+const OTHER = company("Someone Else's");
+const P_MINE = project(MINE, "Theirs Appts");
+const P_OTHER = project(OTHER, "Other Appts");
+const lead = (p, name) => Number(sql(`insert into public.leads (company_name, project_id, stage) values (${lit(`${TAG} ${name}`)}, ${p}, 'appt') returning id`));
+const appts = (...leads) => sql(`insert into public.appointments (lead_id, project_id, appt_date, appt_time)
+  select l.id, l.project_id, current_date + 3, '10:00 AM' from public.leads l where l.id in (${leads.join(",")})`);
+const got = (who, like) => Number(sql(`select count(*) from public.notifications where user_id = ${who} and title like ${lit(like)}`));
+const admins = `array(select id from public.users where role = 'admin')`;
+
+const browser = await launchBrowser();
+try {
+  section("Set on their own clients' to begin with");
+  check("a new administrator: their own clients'", sql(`select admin_notices from public.users where id = ${REP}`) === "rep");
+
+  section("Appointments set");
+  const mineLead = lead(P_MINE, "Theirs Lead");
+  const otherLead = lead(P_OTHER, "Other Lead");
+  appts(mineLead);
+  appts(otherLead);
+  check("their client's: theirs", got(REP, `%${TAG} Theirs Lead%`) === 1);
+  check("…another client's: not", got(REP, `%${TAG} Other Lead%`) === 0);
+  check("…set to all: both", got(ALL, `%${TAG} Theirs Lead%`) === 1 && got(ALL, `%${TAG} Other Lead%`) === 1);
+  // Several at once link to the month, not to one: told the client.
+  appts(lead(P_MINE, "Many A"), lead(P_MINE, "Many B"));
+  appts(lead(P_OTHER, "Many C"), lead(P_OTHER, "Many D"));
+  check("several at once for their client: theirs", got(REP, `% appointments set for ${TAG} Theirs`) === 1);
+  check("…for another client: not", got(REP, `% appointments set for ${TAG} Someone Else's`) === 0);
+  check("…set to all: both", got(ALL, `% appointments set for ${TAG}%`) === 2);
+
+  section("Imports, leads waiting");
+  sql(`insert into public.import_batches (file_name, source, project_id, row_count, imported_count, error_count, status)
+    values (${lit(`${TAG} theirs.csv`)}, 'csv', ${P_MINE}, 1, 1, 0, 'completed'), (${lit(`${TAG} other.csv`)}, 'csv', ${P_OTHER}, 1, 1, 0, 'completed')`);
+  check("an import for their client: theirs", got(REP, `%${TAG} theirs.csv`) === 1);
+  check("…for another: not", got(REP, `%${TAG} other.csv`) === 0 && got(ALL, `%${TAG} other.csv`) === 1);
+  sql(`select public.notify_users(${admins}, 'lead', ${lit(`${TAG} waiting theirs`)}, '', '/leads/${mineLead}')`);
+  sql(`select public.notify_users(${admins}, 'lead', ${lit(`${TAG} waiting other`)}, '', '/leads/${otherLead}?project=${P_OTHER}')`);
+  check("a lead waiting on their client: theirs; another's: not", got(REP, `${TAG} waiting theirs`) === 1 && got(REP, `${TAG} waiting other`) === 0);
+  sql(`select public.notify_users(${admins}, 'system', ${lit(`${TAG} invitation`)}, '', '/users?q=x')`);
+  check("about no client: every administrator", got(REP, `${TAG} invitation`) === 1);
+
+  section("Always");
+  sql(`select public.notify_users(${admins}, 'message', ${lit(`${TAG} message`)}, '', '/leads/${otherLead}')`);
+  check("a message, about another's client", got(REP, `${TAG} message`) === 1);
+  sql(`select public.notify_users(array[${REP}]::bigint[], 'lead', ${lit(`${TAG} sent to them`)}, '', '/leads/${otherLead}')`);
+  check("sent to them in particular, about another's client", got(REP, `${TAG} sent to them`) === 1);
+  sql(`update public.leads set assigned_user_id = ${REP} where id = ${otherLead}`);
+  sql(`select public.notify_users(${admins}, 'lead', ${lit(`${TAG} their own lead`)}, '', '/leads/${otherLead}')`);
+  check("their own lead, on another's client", got(REP, `${TAG} their own lead`) === 1);
+  sql(`insert into public.client_watchers (company_id, user_id) values (${OTHER}, ${REP})`);
+  sql(`select public.notify_users(${admins}, 'lead', ${lit(`${TAG} watched`)}, '', '/projects/${P_OTHER}')`);
+  check("a client they follow", got(REP, `${TAG} watched`) === 1);
+
+  section("The tick on Users");
+  const name = `${TAG} Rep`;
+  const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1500, height: 1000 });
+  const edit = async () => {
+    await admin.go(`/users?q=${encodeURIComponent(`${tag}.rep@beacon.test`)}`, 5000);
+    await until(() => admin.ev(`!!document.querySelector('button[aria-label="Actions for ${name}"]')`));
+    await admin.pointer(`button[aria-label="Actions for ${name}"]`);
+    await sleep(300);
+    await admin.menuItem("Edit");
+    await until(() => admin.ev(`!!document.querySelector('[data-admin-notices]')`));
+  };
+  await edit();
+  check("an administrator: unticked, their own clients'", await admin.ev(`document.querySelector('[data-admin-notices]').checked === false`));
+  await admin.click("[data-admin-notices]");
+  await admin.click("[role=dialog] button[type=submit]");
+  const saved = await until(() => { const v = sql(`select admin_notices from public.users where id = ${REP}`); return v === "all" ? v : null; }, { timeout: 10000 });
+  check("ticked and saved: all", saved === "all", `${sql(`select admin_notices from public.users where id = ${REP}`)} ${await admin.toasts()}`);
+  await edit();
+  check("…kept ticked on Edit", await admin.ev(`document.querySelector('[data-admin-notices]').checked === true`));
+  await admin.click("[data-admin-notices]");
+  await admin.click("[role=dialog] button[type=submit]");
+  check("unticked and saved: their own clients'", Boolean(await until(() => sql(`select admin_notices from public.users where id = ${REP}`) === "rep" || null, { timeout: 10000 })));
+} finally {
+  browser.close();
+  const like = lit(`${TAG}%`);
+  sql(`delete from public.notifications where user_id in (${REP}, ${ALL}) or title like ${lit(`%${TAG}%`)}`);
+  sql(`delete from public.client_watchers where user_id in (${REP}, ${ALL})`);
+  sql(`delete from public.import_batches where file_name like ${like}`);
+  sql(`delete from public.appointments where lead_id in (select id from public.leads where company_name like ${like})`);
+  sql(`delete from public.leads where company_name like ${like}`);
+  sql(`delete from public.projects where id in (${P_MINE}, ${P_OTHER})`);
+  sql(`delete from public.companies where id in (${MINE}, ${OTHER})`);
+  sql(`delete from public.activity_log where entity = 'user' and entity_id::text in ('${REP}', '${ALL}')`);
+  sql(`delete from public.users where id in (${REP}, ${ALL})`);
+}
+
+finish("administrator notifications");
