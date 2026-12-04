@@ -18,7 +18,8 @@ const FINAL = ["delivered", "undelivered", "failed"];
  * webhook, which scripts/twilio-setup.mjs sets, and each text's StatusCallback):
  *
  *   (no step)      a text received: kept on the Conversation of the lead whose number it came from,
- *                  and whoever last texted that number is told (else the lead's rep, else the administrators);
+ *                  and whoever last texted that number is told, from a lead or not (else the lead's rep, else the
+ *                  administrators), with the lead's business, project and a link to it;
  *                  a Y, N or R answering an appointment reminder (Nov 2026) is kept on the reminder and
  *                  its appointment's manager told, to mark it confirmed or call the prospect
  *   ?step=status   how a text sent is going: sent, delivered, or not, and why
@@ -74,17 +75,19 @@ export async function POST(request) {
 async function keepReply(admin, params, sid) {
   const digits = textDigits(params.From);
   const from = digits ? e164(digits) : String(params.From ?? "").slice(0, 40);
-  // The conversation it answers: the last text sent to this number, else a lead with the number.
+  // The conversation it answers: the last text sent to this number, else a lead with the number. Its sender is told
+  // even when it went from no lead (Sean, Dec 2026: a reply to David's text went to every administrator).
   const { data: last } = digits
-    ? await admin.from("lead_texts").select("lead_id, user_id").eq("direction", "out").eq("to_number", from).not("lead_id", "is", null)
+    ? await admin.from("lead_texts").select("lead_id, user_id").eq("direction", "out").eq("to_number", from)
         .order("created_at", { ascending: false }).limit(1).maybeSingle()
     : { data: null };
+  const LEAD = "id, company_name, contact_name, assigned_user_id, project:projects!leads_project_id_fkey(name)";
   let lead = null;
   if (last?.lead_id) {
-    ({ data: lead } = await admin.from("leads").select("id, company_name, contact_name, assigned_user_id").eq("id", last.lead_id).is("deleted_at", null).maybeSingle());
+    ({ data: lead } = await admin.from("leads").select(LEAD).eq("id", last.lead_id).is("deleted_at", null).maybeSingle());
   }
   if (!lead && digits) {
-    ({ data: lead } = await admin.from("leads").select("id, company_name, contact_name, assigned_user_id").is("deleted_at", null)
+    ({ data: lead } = await admin.from("leads").select(LEAD).is("deleted_at", null)
       .ilike("search_text", `%${digits}%`).order("updated_at", { ascending: false }).limit(1).maybeSingle());
   }
 
@@ -100,8 +103,8 @@ async function keepReply(admin, params, sid) {
   // An answer to an appointment reminder: its manager is told what it means.
   if (lead && (await tellOfApptReply(admin, lead, body))) return;
 
-  // Who is told: whoever last texted the number, else the lead's rep, else the administrators.
-  const to = [last?.lead_id === lead?.id ? last?.user_id : null, lead?.assigned_user_id].find(Boolean);
+  // Who is told: whoever last texted the number (about this lead, or from none), else the lead's rep, else the administrators.
+  const to = [last && (!last.lead_id || last.lead_id === lead?.id) ? last.user_id : null, lead?.assigned_user_id].find(Boolean);
   const { data: person } = to ? await admin.from("users").select("id").eq("id", to).eq("status", "active").maybeSingle() : { data: null };
   let ids = person ? [person.id] : [];
   if (!ids.length) {
@@ -109,7 +112,9 @@ async function keepReply(admin, params, sid) {
     ids = (admins ?? []).map((u) => u.id);
   }
   const who = lead ? `${lead.company_name}${lead.contact_name ? ` · ${lead.contact_name}` : ""}` : formatDial(digits ?? from);
-  const said = [body, media ? `(${media} photo${media === 1 ? "" : "s"})` : null].filter(Boolean).join(" ") || "(empty text)";
+  // The project it's on, first (Sean, Dec 2026: "list the name of the project and business so we can open up the lead").
+  const project = (Array.isArray(lead?.project) ? lead.project[0] : lead?.project)?.name;
+  const said = [project ? `${project}:` : null, body, media ? `(${media} photo${media === 1 ? "" : "s"})` : null].filter(Boolean).join(" ") || "(empty text)";
   const { error: noticeError } = ids.length
     ? await admin.rpc("lead_text_notice", { p_users: ids, p_title: `Text from ${who}`, p_body: said, p_link: lead ? `/leads/${lead.id}?tab=conversation` : null })
     : { error: null };

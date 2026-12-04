@@ -103,6 +103,13 @@ try {
   const notice = JSON.parse(sql(`select row_to_json(t)::text from (select title, body, link from public.notifications where user_id = ${SEAN} and title like ${lit(`Text from ${TAG}%`)} order by id desc limit 1) t`) || "null");
   check("whoever last texted the number is told, with the reply and a link to the Conversation",
     notice?.title === `Text from ${TAG} Coastline Auto · Marco Ruiz` && /walkthrough Friday/.test(notice.body) && notice.link === `/leads/${lead}?tab=conversation`, JSON.stringify(notice));
+  check("…the project it's on, first", notice?.body?.startsWith(`${TAG} DBDev:`), JSON.stringify(notice));
+  // A text sent from no lead (a number typed in), to a number on none: its answer goes to whoever sent it, not every administrator.
+  const STRAY = `480556${tail}`;
+  sql(`insert into public.lead_texts (lead_id, user_id, direction, from_number, to_number, body, status, twilio_sid) values (null, ${SEAN}, 'out', '+15555550100', '+1${STRAY}', ${lit(`${TAG} a question`)}, 'sent', ${lit(`SM${hex(32)}`)})`);
+  check("a reply to a text sent from no lead: taken", (await hook({ MessageSid: `SM${hex(32)}`, From: `+1${STRAY}`, To: "+15555550100", Body: `${TAG} stray answer`, NumMedia: "0" })) === 200);
+  const strays = JSON.parse(sql(`select coalesce(json_agg(user_id), '[]') from public.notifications where body like ${lit(`%${TAG} stray answer%`)}`));
+  check("…told to whoever sent it, and no one else", strays.length === 1 && strays[0] === SEAN, JSON.stringify(strays));
   const landed = await until(async () => ((await thread(sean)).find((i) => i.kind === "text:in") ?? null), { timeout: 25000 });
   check("…and it shows up on the open Conversation by itself", /walkthrough Friday/.test(landed?.text ?? ""), JSON.stringify(landed));
   seen = await thread(sean);
@@ -171,7 +178,8 @@ try {
   check("an unsigned text is turned away", forged.status === 403);
 } finally {
   browser.close();
-  sql(`delete from public.notifications where title like ${lit(`Text from ${TAG}%`)}`);
+  sql(`delete from public.notifications where title like ${lit(`Text from ${TAG}%`)} or body like ${lit(`%${TAG}%`)}`);
+  sql(`delete from public.lead_texts where body like ${lit(`${TAG}%`)}`);
   sql(`delete from public.lead_texts where lead_id = ${lead} or from_number = '+1${MOBILE}'`);
   sql(`delete from public.phone_recordings where recording_sid = ${lit(REC)}`);
   sql(`delete from public.phone_calls where parent_sid = ${lit(PARENT)}`);
