@@ -856,7 +856,7 @@ function MonthView({ year, month, rows, byDay, count, todayDay, title, dayHrefBa
 function MonthList({ title, groups, label, tips, onDay }) {
   const [q, setQ] = useState("");
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const match = (a) => !words.length || words.every((w) => `${a.co ?? ""} ${a.detail ?? ""} ${a.project ?? ""}`.toLowerCase().includes(w));
+  const match = (a) => !words.length || words.every((w) => `${a.co ?? ""} ${a.client ?? ""} ${a.detail ?? ""} ${a.project ?? ""}`.toLowerCase().includes(w));
   const shown = groups.map(([d, list]) => [d, list.filter(match)]).filter(([, list]) => list.length);
   const total = groups.reduce((n, [, list]) => n + list.length, 0);
   const found = shown.reduce((n, [, list]) => n + list.length, 0);
@@ -867,7 +867,7 @@ function MonthList({ title, groups, label, tips, onDay }) {
       <div className="border-b border-[var(--panel-border)] px-4 py-3">
         <div className="relative max-w-sm">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by business name…" aria-label="Search this month's appointments"
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by business or client…" aria-label="Search this month's appointments"
             className="h-8 pl-8" data-month-search />
         </div>
       </div>
@@ -970,6 +970,9 @@ function NoteRow({ n }) {
 function ApptRow({ a, focus = true }) {
   const open = useContext(OpenAppointment);
   const [focused, ref] = useFocused(a, focus);
+  // The client beside the business (Sean, Dec 2026), for administrators and managers: a client knows whose it is.
+  const { role } = useRole();
+  const client = role !== "client" && a.client ? a.client : null;
   return (
     <button ref={ref} type="button" onClick={() => open(a)} data-list-row
       data-focused-appointment={focused || undefined}
@@ -981,7 +984,10 @@ function ApptRow({ a, focus = true }) {
         <span className="block text-[0.58rem] font-semibold tracking-[0.1em] text-muted-foreground">{a.ampm}</span>
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{a.co}</div>
+        <div className="truncate text-sm font-medium">
+          {a.co}
+          {client ? <span className="font-normal text-muted-foreground" data-appt-client> · {client}</span> : null}
+        </div>
         {/* Still to be confirmed: said, in the dashboard's yellow (Oct 2026). */}
         <div className={cn("truncate text-xs", a.waiting ? "font-semibold text-[var(--event-waiting)]" : "text-muted-foreground")} data-awaiting={a.waiting || undefined}>
           {a.detail.split(" · ")[0]}

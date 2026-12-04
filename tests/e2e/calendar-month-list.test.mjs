@@ -3,7 +3,8 @@
  * every one"): the calendar's month names each day's businesses in its box, and lists the month's appointments under
  * it, searched by name, each a link to its lead. And an appointment project's Appointment Updates for administrators
  * ("sometimes admins need to update the status of the appointments for the client"): the client's list, Update
- * Status on each.
+ * Status on each. The client beside each business, in the day beside the month and the list under it (Sean, Dec 2026:
+ * "add client name next to the name of the business"), searched by it too.
  *
  * Removes everything it made.
  *
@@ -45,6 +46,11 @@ try {
   check("the month's list, under the calendar", await admin.ev(`!!document.querySelector('[data-month-list] [data-month-day="${day}"]')`));
   const listed = () => admin.ev(`[...document.querySelectorAll('[data-month-list] [data-list-row]')].map((r) => r.innerText.replace(/\\s+/g, ' '))`);
   check("…with both of ours", (await listed()).filter((t) => t.includes(TAG)).length === 2, JSON.stringify((await listed()).filter((t) => t.includes(TAG))));
+  check("…each with its client beside the business", (await listed()).filter((t) => t.includes(TAG)).every((t) => t.includes(`· ${TAG} Insurance`)), JSON.stringify((await listed()).filter((t) => t.includes(TAG))));
+  const dayRows = await admin.ev(`[...document.querySelectorAll('[data-list-row]')].filter((r) => !r.closest('[data-month-list]') && r.innerText.includes(${JSON.stringify(TAG)})).map((r) => r.innerText.replace(/\\s+/g, ' '))`);
+  check("…and in the day beside the month", dayRows.length === 2 && dayRows.every((t) => t.includes(`· ${TAG} Insurance`)), JSON.stringify(dayRows));
+  await admin.fill("[data-month-search]", `${TAG} Insurance`);
+  check("searching by the client: its appointments", Boolean(await until(async () => (await listed()).filter((t) => t.includes(TAG)).length === 2 || null)), JSON.stringify(await listed()));
   await admin.fill("[data-month-search]", `${TAG} compass`);
   check("searching the business remembered: that one alone", Boolean(await until(async () => {
     const rows = await listed();
