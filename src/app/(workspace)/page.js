@@ -414,6 +414,7 @@ export default async function Dashboard({ searchParams }) {
     <>
       <Topbar
         title="Command Center"
+        name="Dashboard"
         tag={view.audience === "client"
           ? [me?.company?.name, "Lighthouse Portal"].filter(Boolean).join(" · ")
           : "Signature Marketing · Lighthouse Platform"}

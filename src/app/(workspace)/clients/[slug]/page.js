@@ -1,6 +1,7 @@
 import Link from "@/components/shared/intent-link";
+import { BackLink } from "@/components/layout/screen-trail";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FolderKanban, Target, CalendarCheck, Percent, Palette, UserX } from "lucide-react";
+import { FolderKanban, Target, CalendarCheck, Percent, Palette, UserX } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import ToneBadge from "@/components/shared/tone-badge";
 import StatTile from "@/components/shared/stat-tile";
@@ -101,11 +102,9 @@ export default async function ClientProfile({ params, searchParams }) {
 
   return (
     <>
-      <Topbar title="Client" sub={c.name} />
+      <Topbar title="Client" sub={c.name} name={c.name} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
-        <Link href="/clients" className="back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary">
-          <ArrowLeft className="size-3.5" /> Back to clients
-        </Link>
+        <BackLink href="/clients" label="Back to clients" />
 
         <Card accent="var(--neon-cyan)">
           <div className="p-6">

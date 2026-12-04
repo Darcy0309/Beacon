@@ -119,7 +119,7 @@ export default async function SettingsAreaPage({ params }) {
   const cards = await AREAS[area]();
   return (
     <>
-      <Topbar title="Settings" sub={meta.title} />
+      <Topbar title="Settings" sub={meta.title} name={`${meta.title} settings`} />
       <div className="flex-1 space-y-4 p-4 sm:p-6" data-settings-page={area}>
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/settings" data-settings-back

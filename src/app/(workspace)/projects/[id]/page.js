@@ -1,9 +1,10 @@
 import Link from "@/components/shared/intent-link";
+import { BackLink } from "@/components/layout/screen-trail";
 import DateRangePicker from "@/components/shared/date-range-picker";
 import { otherParams } from "@/features/dashboard/views";
 import { cn } from "@/lib/utils";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Target, CalendarCheck, ListChecks, PhoneCall, CalendarSearch, ArrowRight, Percent, Download, ClipboardCheck, ClipboardList, Copy, Pencil, Send, TrendingUp } from "lucide-react";
+import { Target, CalendarCheck, ListChecks, PhoneCall, CalendarSearch, ArrowRight, Percent, Download, ClipboardCheck, ClipboardList, Copy, Pencil, Send, TrendingUp } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import ToneBadge from "@/components/shared/tone-badge";
 import ResultBadge from "@/components/shared/result-badge";
@@ -195,11 +196,9 @@ export default async function ProjectDetail({ params, searchParams }) {
 
   return (
     <>
-      <Topbar title="Project" sub={p.name} />
+      <Topbar title="Project" sub={p.name} name={p.name} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
-        <Link href="/projects" className="back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary">
-          <ArrowLeft className="size-3.5" /> Back to projects
-        </Link>
+        <BackLink href="/projects" label="Back to projects" />
 
         <Card accent="var(--neon-cyan)">
           <div className="p-6">

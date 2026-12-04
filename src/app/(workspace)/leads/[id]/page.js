@@ -1,7 +1,8 @@
 import Link from "@/components/shared/intent-link";
+import { BackLink } from "@/components/layout/screen-trail";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
-import { ArrowLeft, ArrowRight, BadgeDollarSign, CalendarClock, ClipboardList, Send, ChevronDown, Mail, Paperclip, Pencil, Phone, Printer, Repeat, Reply } from "lucide-react";
+import { ArrowRight, BadgeDollarSign, CalendarClock, ClipboardList, Send, ChevronDown, Mail, Paperclip, Pencil, Phone, Printer, Repeat, Reply } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import ToneBadge from "@/components/shared/tone-badge";
 import { campaignView, customText } from "@/lib/campaign-types";
@@ -414,15 +415,13 @@ export default async function LeadSheet({ params, searchParams }) {
       {/* The weather where the business is (Sean, Nov 2026), in the top bar beside it: a storm or a flood there
           makes a poor day to call. The lead's own ZIP (Nov 2026: it showed the project office's, another town),
           the project's only when the lead has none. Google's in a new tab; a forecast card as it is hovered. */}
-      <Topbar title="Lead Sheet" sub={lead.co}
+      <Topbar title="Lead Sheet" sub={lead.co} name={lead.co}
         aside={weatherLink(r.zip) ? <WeatherCard zip={zip5(r.zip)} href={weatherLink(r.zip)} place={[r.city, r.state].filter(Boolean).join(", ")} align="start" />
           : info && weatherLink(info.zip) ? <WeatherCard zip={zip5(info.zip)} href={weatherLink(info.zip)} place={[info.city, info.state].filter(Boolean).join(", ")} align="start" /> : null} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
-            <Link href={back.href} className="back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary">
-              <ArrowLeft className="size-3.5" /> {back.label}
-            </Link>
+            <BackLink href={back.href} label={back.label} />
             {/* A lead the client can't use, given to another client (Sean, Oct 2026): administrators and account managers. */}
             {seesInternal ? <TransferDialog lead={{ id: lead.id, co: lead.co }} /> : null}
             {/* A name the client doesn't want, off their list and remembered for later lists (Oct 2026): not one with an appointment. */}

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { ArrowLeft, ListChecks, Users } from "lucide-react";
+import { BackLink } from "@/components/layout/screen-trail";
+import { ListChecks, Users } from "lucide-react";
 import Link from "@/components/shared/intent-link";
 import Topbar from "@/components/layout/topbar";
 import SectionHeader from "@/components/shared/section-header";
@@ -46,9 +47,7 @@ export default async function CarrierReport({ params, searchParams }) {
     <>
       <Topbar title={carrier.name} sub={`${clients.length} client${clients.length === 1 ? "" : "s"} list it as a top carrier · ${xdates.toLocaleString()} X-dates${where}`} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
-        <Link href={`/insurance-companies${qs()}`} className="back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary">
-          <ArrowLeft className="size-3.5" /> Back to Insurance Companies
-        </Link>
+        <BackLink href={`/insurance-companies${qs()}`} label="Back to Insurance Companies" />
 
         <Card data-carrier-clients-card>
           <SectionHeader label={`Clients with ${carrier.name} as a top carrier`} icon={Users} />

@@ -4,7 +4,9 @@
  * and drawn to the left goes back, to the right forward again, a hint saying which as it is drawn. From a project to the
  * Calendar page, through some months, back is the project again, not a month; and the Projects list comes back with
  * its search, its filters and where it was scrolled, forward the project again. Nothing before: nothing happens. A
- * drawn right click opens no menu; a plain one still does.
+ * drawn right click opens no menu; a plain one still does. A page's back link (Sean, Dec 2026: "one back button to the
+ * section I was in"): a project opened from its client says Back to the client, and goes there; opened afresh, Back
+ * to projects.
  *
  * Removes everything it made.
  *
@@ -13,6 +15,7 @@
 import { check, finish, section, sleep, until } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
+import { clientSlug } from "../../src/lib/format.js";
 
 const TAG = `BB ${Date.now()}`;
 const SEAN = Number(sql("select id from public.users where email = 'sean@beacon.test'"));
@@ -110,6 +113,19 @@ try {
   check("a plain right click still opens the menu", (await a.ev("window.__menus.at(-1)")) === false, JSON.stringify(await a.ev("window.__menus")));
   await a.go("/projects", 5000);
   check("opened afresh, the list is as it always starts", (await a.ev(`document.querySelector('input[placeholder^="Search projects"]')?.value`)) === "");
+
+  section("A page's back link: to the screen before it, by name");
+  await a.go(`/clients/${clientSlug(`${TAG} Elliott`)}`, 5000);
+  const link = () => a.ev("(() => { const l = document.querySelector('[data-back-link]'); return l ? l.textContent.trim() + ' | ' + l.getAttribute('href') : null; })()");
+  await a.click(`a[href="/projects/${P}"]`);
+  await until(async () => (await a.ev("location.pathname")) === `/projects/${P}` || null, { timeout: 15000 });
+  const said = await until(async () => { const t = await link(); return t?.toUpperCase().includes(`BACK TO ${TAG} ELLIOTT`) ? t : null; }, { timeout: 10000 });
+  check("a project opened from its client: Back to the client", Boolean(said), await link());
+  await a.click("[data-back-link]");
+  check("…and it goes there", Boolean(await until(async () => (await a.ev("location.pathname")) === `/clients/${clientSlug(`${TAG} Elliott`)}` || null, { timeout: 15000 })), await a.ev("location.pathname"));
+  const fresh = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1200, height: 900 });
+  await fresh.go(`/projects/${P}`, 5000);
+  check("opened afresh: Back to projects", /Back to projects \| \/projects$/i.test(await fresh.ev("(() => { const l = document.querySelector('[data-back-link]'); return l ? l.textContent.trim() + ' | ' + l.getAttribute('href') : ''; })()")));
 } finally {
   browser.close();
   sql(`delete from public.notifications where body like ${lit(`%${TAG}%`)} or title like ${lit(`%${TAG}%`)}`);

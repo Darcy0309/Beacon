@@ -105,14 +105,16 @@ try {
   await admin.click(`a[data-lead-link][href^="/leads/${A}?from="]`);
   await until(async () => (await admin.path()) === `/leads/${A}`);
   const b2 = await until(back);
-  check("a lead opened from Leads goes back to them, filtered as they were", b2?.text === "Back to leads" && b2.href === filteredList, JSON.stringify(b2));
+  check("a lead opened from Leads goes back to them, filtered as they were", /^Back to leads$/i.test(b2?.text ?? "") && b2.href === filteredList, JSON.stringify(b2));
   await admin.go(`/appointments?client=${TWO}`, 5000);
   await admin.click(`[data-appt-row]`);
   await until(async () => (await admin.path()) === `/leads/${C}`);
   const b3 = await until(back);
-  check("…and from Appointments, back to them", b3?.text === "Back to appointments" && b3.href === `/appointments?client=${TWO}`, JSON.stringify(b3));
+  check("…and from Appointments, back to them", /^Back to appointments$/i.test(b3?.text ?? "") && b3.href === `/appointments?client=${TWO}`, JSON.stringify(b3));
   await admin.go(`/leads/${A}?from=${encodeURIComponent("https://evil.test/explore")}`, 4000);
-  check("a back link to anywhere else is not taken", (await until(back))?.href === "/leads");
+  // The screen before it in the tab, or the Leads list: never the address passed along.
+  const b4 = await until(back);
+  check("a back link to anywhere else is not taken", /^\/(?![/\\])/.test(b4?.href ?? "") && !/evil/.test(b4.href), JSON.stringify(b4));
 } finally {
   browser.close();
   sql(`delete from public.appointments where lead_id = ${C}`);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
+import Link from "@/components/shared/intent-link";
 import { arrive, readTrail } from "@/lib/screen-trail";
 
 // One for the tab: the trail, whether the next screen is gone back to (or forward to again), and the screen gone back
@@ -23,7 +24,73 @@ const set = (next) => {
   try {
     sessionStorage.setItem(keyOf(owner), JSON.stringify(trail));
   } catch { /* a private window: the trail lasts until a reload */ }
+  changed();
 };
+// The back links on the page follow the trail.
+const changed = () => window.dispatchEvent(new Event("lh:trail"));
+
+// Each screen's name by its path, as its top bar gives it ("Capital Insurance Services", "Projects"), for the back
+// links: kept for the tab, the most recent few.
+const NAMES_KEY = "lh:screen-names";
+let names = null;
+const namesOf = () => {
+  if (!names) {
+    try { names = new Map(Object.entries(JSON.parse(sessionStorage.getItem(NAMES_KEY) ?? "{}"))); } catch { names = new Map(); }
+  }
+  return names;
+};
+
+/** The top bar names the screen on now. */
+export function ScreenName({ name }) {
+  const path = usePathname();
+  useEffect(() => {
+    if (!name) return;
+    const all = namesOf();
+    if (all.get(path) === name) return;
+    all.delete(path);
+    all.set(path, String(name).slice(0, 120));
+    while (all.size > 60) all.delete(all.keys().next().value);
+    try { sessionStorage.setItem(NAMES_KEY, JSON.stringify(Object.fromEntries(all))); } catch { /* as above */ }
+    changed();
+  }, [path, name]);
+  return null;
+}
+
+/**
+ * A page's back link (Sean, Dec 2026: "it should just be one back button to the section I was in"): back to the screen
+ * they came from, by its name ("Back to Capital Insurance Services"), as they left it, as the right-button drag goes
+ * back. Opened afresh (a link from outside, a new tab), to `href` as `label` says.
+ */
+export function BackLink({ href, label, className = "" }) {
+  const path = usePathname();
+  const router = useRouter();
+  const [before, setBefore] = useState(null);
+  useEffect(() => {
+    const read = () => {
+      // Before the trail has this screen on it, the screen before is its last.
+      const at = trail.at(-1)?.path === path ? trail.length - 2 : trail.length - 1;
+      const screen = at >= 0 ? trail[at] : null;
+      setBefore(screen && screen.path !== path ? { url: screen.url, name: namesOf().get(screen.path) ?? null } : null);
+    };
+    read();
+    window.addEventListener("lh:trail", read);
+    return () => window.removeEventListener("lh:trail", read);
+  }, [path]);
+  const cls = `back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary ${className}`;
+  if (!before) {
+    return <Link href={href} className={cls} data-back-link=""><ArrowLeft className="size-3.5" /> {label}</Link>;
+  }
+  const go = (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    if (trail.at(-1)?.path !== path || !goBack(router)) router.push(before.url);
+  };
+  return (
+    <a href={before.url} onClick={go} className={cls} data-back-link={before.url}>
+      <ArrowLeft className="size-3.5" /> {before.name ? `Back to ${before.name}` : "Back"}
+    </a>
+  );
+}
 const tables = () => [...document.querySelectorAll("[data-table-scroll]")].map((t) => t.scrollTop);
 
 /** What a screen kept under `name` (a list's search and filters), when it has been gone back to; else undefined. */

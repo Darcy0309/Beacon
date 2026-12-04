@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { ArrowLeft, Combine } from "lucide-react";
-import Link from "@/components/shared/intent-link";
+import { BackLink } from "@/components/layout/screen-trail";
+import { Combine } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import SectionHeader from "@/components/shared/section-header";
 import { Card } from "@/components/ui/card";
@@ -31,9 +31,7 @@ export default async function ProjectMatches({ params }) {
     <>
       <Topbar title={project.name} sub={`${client ? `${client} · ` : ""}${matches.length.toLocaleString()} matches`} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
-        <Link href="/reports/matches" className="back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary">
-          <ArrowLeft className="size-3.5" /> Back to the Match Tool
-        </Link>
+        <BackLink href="/reports/matches" label="Back to the Match Tool" />
         <Card data-project-matches={id}>
           <SectionHeader label="Names on this list we have elsewhere with a renewal date" icon={Combine} />
           <AddMatches projectId={id} isDbdev={type === "DBDV"} hasAppt={type === "APPT" || Boolean(project.appt_project_id)} matches={matches} today={today} />

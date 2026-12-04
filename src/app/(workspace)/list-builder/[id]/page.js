@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { ArrowLeft, Ban, Factory, MapPin, Pencil, StickyNote, Users } from "lucide-react";
+import { BackLink } from "@/components/layout/screen-trail";
+import { Ban, Factory, MapPin, Pencil, StickyNote, Users } from "lucide-react";
 import Link from "@/components/shared/intent-link";
 import Topbar from "@/components/layout/topbar";
 import SectionHeader from "@/components/shared/section-header";
@@ -40,9 +41,7 @@ export default async function ListRequestPage({ params }) {
     <>
       <Topbar title={request.title || "List request"} sub={`${forWhom} · ${criteriaSummary(c)}`} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
-        <Link href="/list-builder" className="back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary">
-          <ArrowLeft className="size-3.5" /> Back to List Builder
-        </Link>
+        <BackLink href="/list-builder" label="Back to List Builder" />
 
         <Card className="p-5" data-request-head>
           <div className="flex flex-wrap items-start justify-between gap-4">

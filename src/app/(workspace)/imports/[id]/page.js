@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { ArrowLeft, Building2, ClipboardList, UserX, ListX, CalendarX, AlertTriangle } from "lucide-react";
+import { BackLink } from "@/components/layout/screen-trail";
+import { Building2, ClipboardList, UserX, ListX, CalendarX, AlertTriangle } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import Link from "@/components/shared/intent-link";
 import SectionHeader from "@/components/shared/section-header";
@@ -71,9 +72,7 @@ export default async function ImportReviewPage({ params, searchParams }) {
     <>
       <Topbar title="Import Review" sub={`${review.file} · ${review.project}`} />
       <div className="flex-1 space-y-4 p-4 sm:p-6" data-import-review>
-        <Link href="/imports" className="back-link inline-flex items-center gap-1.5 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary">
-          <ArrowLeft className="size-3.5" /> Imports
-        </Link>
+        <BackLink href="/imports" label="Imports" />
 
         <Card className="p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
