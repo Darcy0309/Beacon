@@ -1,6 +1,5 @@
 import MobileNav from "@/components/layout/mobile-nav";
 import ThemeToggle from "@/components/layout/theme-toggle";
-import { BackButton } from "@/components/layout/screen-trail";
 import TopbarFrame from "@/components/layout/topbar-frame";
 import GlobalSearch from "@/features/search/components/global-search";
 import NotificationBell from "@/features/notifications/components/notification-bell";
@@ -18,7 +17,6 @@ export default function Topbar({ title, sub, tag, aside = null }) {
       left={
         <>
           <MobileNav />
-          <BackButton />
           {tag || sub ? (
             <div className="hidden min-w-0 sm:block">
               {tag ? <div data-topbar-tag className="eyebrow eyebrow-accent truncate">{tag}</div> : null}

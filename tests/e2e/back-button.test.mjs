@@ -1,7 +1,10 @@
 /**
  * Back, on every page (Sean, Dec 2026: "go back to the previous section of where I was at"), and a project's whole
- * calendar on its page. From a project to the Calendar page, through some months, Back is the project again, not a
- * month; and the Projects list comes back with its search, its filters and where it was scrolled. None before: no Back.
+ * calendar on its page. Back and forward by the mouse, in place of the Back button (Dec 2026): the right button held
+ * and drawn to the left goes back, to the right forward again, a hint saying which as it is drawn. From a project to the
+ * Calendar page, through some months, back is the project again, not a month; and the Projects list comes back with
+ * its search, its filters and where it was scrolled, forward the project again. Nothing before: nothing happens. A
+ * drawn right click opens no menu; a plain one still does.
  *
  * Removes everything it made.
  *
@@ -28,11 +31,26 @@ try {
   const a = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1440, height: 900 });
   const at = () => a.ev("location.pathname + location.search");
   const named = () => a.ev(`[...document.querySelectorAll('[data-project-calendar] [data-day-name]')].filter((e) => e.textContent.includes(${JSON.stringify(TAG)})).length`);
-  const back = async (to) => { await a.click("[data-back]"); return until(async () => (await a.ev("location.pathname")) === to || null, { timeout: 15000 }); };
+  // The right button held and the mouse drawn `dx` across the page; what the hint said half way.
+  const draw = async (dx) => {
+    const m = (type, x, extra = {}) => a.send("Input.dispatchMouseEvent", { type, x, y: 520, ...extra });
+    await m("mouseMoved", 720);
+    await m("mousePressed", 720, { button: "right", buttons: 2, clickCount: 1 });
+    let said = null;
+    for (let i = 1; i <= 6; i++) {
+      await m("mouseMoved", 720 + (dx * i) / 6, { button: "right", buttons: 2 });
+      if (i === 5) said = await a.ev("document.querySelector('[data-gesture-hint]')?.dataset.gestureHint ?? null");
+    }
+    await m("mouseReleased", 720 + dx, { button: "right", buttons: 0, clickCount: 1 });
+    return said;
+  };
+  const go = async (dx, to) => { await draw(dx); return until(async () => (await a.ev("location.pathname")) === to || null, { timeout: 15000 }); };
+  const back = (to) => go(-260, to);
 
   section("A project's calendar on its page");
   await a.go(`/projects/${P}`, 6000);
-  check("nowhere before: no Back", !(await a.ev("!!document.querySelector('[data-back]')")));
+  check("no Back button", !(await a.ev("!!document.querySelector('[data-back]')")));
+  check("nowhere before: drawn left, no hint, and it stays", (await draw(-260)) === null && (await a.ev("location.pathname")) === `/projects/${P}`);
   check("today's business by name, the small calendar gone", Boolean(await until(async () => (await named()) === 1 || null)) && !(await a.ev("!!document.querySelector('[data-calendar-tile]')")));
   check("…the day's appointment beside it", (await a.ev("document.querySelector('[data-project-calendar]').innerText")).includes("Awaiting confirmation"));
   if (process.env.SHOT) { await a.ev("document.querySelector('[data-project-calendar]').scrollIntoView()"); await a.screenshot(process.env.SHOT); }
@@ -65,12 +83,31 @@ try {
   await sleep(500);
   const spot = () => a.ev("JSON.stringify([Math.round(scrollY), Math.round(document.querySelector('[data-table-scroll]')?.scrollTop ?? -1)])");
   const was = await spot();
-  await a.ev(`[...document.querySelectorAll('[data-table-scroll] a')].find((x) => /\\/projects\\/\\d+$/.test(x.getAttribute('href'))).click()`);
+  const opened = await a.ev(`(() => { const x = [...document.querySelectorAll('[data-table-scroll] a')].find((x) => /\\/projects\\/\\d+$/.test(x.getAttribute('href'))); x.click(); return x.getAttribute('href'); })()`);
   await until(() => a.ev("!!document.querySelector('[data-project-calendar]')"), { timeout: 20000 });
-  check("back on the list", Boolean(await back("/projects")));
+  await a.ev(`window.__menus = []; window.addEventListener('contextmenu', (e) => setTimeout(() => window.__menus.push(e.defaultPrevented)), { once: false })`);
+  check("drawn left: the hint says Back", (await draw(-260)) === "back");
+  check("…back on the list", Boolean(await until(async () => (await a.ev("location.pathname")) === "/projects" || null, { timeout: 15000 })));
+  // Where the browser opens its menu as the button comes up (Windows): none after a drawn click.
+  await a.ev(`window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))`);
   check("…its search and its type", Boolean(await until(async () => ((await rows()) === 25 && (await a.ev(`document.querySelector('input[placeholder^="Search projects"]')?.value`)) === TAG) || null, { timeout: 15000 })), `${await rows()}`);
   check("…scrolled where it was, the page and the list", Boolean(await until(async () => (await spot()) === was || null, { timeout: 8000 })), `${await spot()} vs ${was}`);
+  await sleep(100);
+  check("…and no menu after it", (await a.ev("window.__menus.at(-1)")) === true, JSON.stringify(await a.ev("window.__menus")));
+
+  section("Forward again, and back");
+  check("drawn right: the hint says Forward, and the project it was opened from comes again",
+    (await draw(260)) === "forward" && Boolean(await until(async () => (await a.ev("location.pathname")) === opened || null, { timeout: 15000 })), `${await a.ev("location.pathname")} vs ${opened}`);
+  check("nothing further forward: no hint", (await draw(260)) === null);
+  check("back again: the list, still as it was left", Boolean(await back("/projects"))
+    && Boolean(await until(async () => ((await rows()) === 25 && (await a.ev(`document.querySelector('input[placeholder^="Search projects"]')?.value`)) === TAG) || null, { timeout: 15000 })));
   check("one more: the project it was opened from", Boolean(await back(`/projects/${P}`)));
+  await a.ev(`window.__menus = []`);
+  await a.send("Input.dispatchMouseEvent", { type: "mousePressed", x: 720, y: 520, button: "right", buttons: 2, clickCount: 1 });
+  await a.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 720, y: 520, button: "right", buttons: 0, clickCount: 1 });
+  await a.ev(`window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))`);
+  await sleep(100);
+  check("a plain right click still opens the menu", (await a.ev("window.__menus.at(-1)")) === false, JSON.stringify(await a.ev("window.__menus")));
   await a.go("/projects", 5000);
   check("opened afresh, the list is as it always starts", (await a.ev(`document.querySelector('input[placeholder^="Search projects"]')?.value`)) === "");
 } finally {

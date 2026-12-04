@@ -1,19 +1,19 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { arrive, readTrail } from "@/lib/screen-trail";
 
-// One for the tab: the trail, whether the next screen is gone back to, and the screen gone back to (what it kept is
-// given to it until something is opened afresh).
+// One for the tab: the trail, whether the next screen is gone back to (or forward to again), and the screen gone back
+// to (what it kept is given to it until something is opened afresh); the screens gone back from, to go forward to.
 let trail = [];
+let ahead = [];
 let owner = null;
 let backing = false;
 let returned = null;
 // Where each screen is scrolled to, by its path: the next one's first scroll can come before the one left is noted.
 const scrolled = new Map();
-const listeners = new Set();
 const keyOf = (id) => `lh:trail:${id}`;
 
 const set = (next) => {
@@ -22,9 +22,7 @@ const set = (next) => {
   try {
     sessionStorage.setItem(keyOf(owner), JSON.stringify(trail));
   } catch { /* a private window: the trail lasts until a reload */ }
-  for (const l of listeners) l();
 };
-const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); };
 const tables = () => [...document.querySelectorAll("[data-table-scroll]")].map((t) => t.scrollTop);
 
 /** What a screen kept under `name` (a list's search and filters), when it has been gone back to; else undefined. */
@@ -58,6 +56,7 @@ function scrollBack(scroll) {
 
 /** Follows the screens as they change; in the shell, once. Another person signed in on the tab starts their own. */
 export default function ScreenTrail({ userId }) {
+  const router = useRouter();
   const path = usePathname();
   const query = useSearchParams().toString();
   const url = query ? `${path}?${query}` : path;
@@ -90,32 +89,115 @@ export default function ScreenTrail({ userId }) {
     const back = backing;
     if (changed) {
       backing = false;
-      if (!back) returned = null;
+      // Something opened afresh: nothing to go forward to any more.
+      if (!back) { returned = null; ahead = []; }
     }
     // The screen left, where it was.
     const left = changed ? [...trail.slice(0, -1), { ...top, scroll: scrolled.get(top.path) ?? top.scroll }] : trail;
-    set(arrive(left, { path, url, back }));
+    set(arrive(left, { path, url, back: back === true || back === "gesture" }));
     if (changed) scrolled.delete(top.path);
-    if (changed && back === "button") scrollBack(trail.at(-1).scroll);
+    if (changed && back === "gesture") scrollBack(trail.at(-1).scroll);
+    if (changed && back === "forward") scrollBack(returned?.scroll);
   }, [path, url, userId]);
 
-  return null;
+  const hint = useGesture(router);
+  if (!hint) return null;
+  const Arrow = hint === "back" ? ArrowLeft : ArrowRight;
+  return (
+    <div role="status" aria-live="polite" data-gesture-hint={hint}
+      className="pointer-events-none fixed inset-x-0 top-1/2 z-[100] flex -translate-y-1/2 justify-center">
+      <span className="surface-chip inline-flex items-center gap-2 rounded-full border border-primary/40 px-4 py-2 text-xs font-bold uppercase tracking-[0.14em] text-primary shadow-lg">
+        {hint === "back" ? <Arrow className="size-4" /> : null}
+        {hint === "back" ? "Back" : "Forward"}
+        {hint === "forward" ? <Arrow className="size-4" /> : null}
+      </span>
+    </div>
+  );
 }
 
-/** Back to the screen before this one, as it was left: its filters, its search, where it was scrolled. None before: no button. */
-export function BackButton() {
-  const router = useRouter();
-  const before = useSyncExternalStore(subscribe, () => trail.at(-2) ?? null, () => null);
-  if (!before) return null;
-  return (
-    <button type="button" data-back title="Back to the previous screen" aria-label="Back to the previous screen"
-      onClick={() => {
-        backing = "button";
-        returned = before;
-        router.push(before.url, { scroll: false });
-      }}
-      className="surface-chip inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--panel-border)] px-2 text-[0.66rem] font-bold uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary sm:px-2.5">
-      <ArrowLeft className="size-3.5" /> <span className="hidden sm:inline">Back</span>
-    </button>
-  );
+/** Back to the screen before this one, as it was left: its filters, its search, where it was scrolled. */
+function goBack(router) {
+  const before = trail.at(-2);
+  if (!before) return false;
+  const now = trail.at(-1);
+  ahead = [...ahead, { ...now, scroll: scrolled.get(now.path) ?? now.scroll }].slice(-30);
+  backing = "gesture";
+  returned = before;
+  router.push(before.url, { scroll: false });
+  return true;
+}
+
+/** Forward again to the screen gone back from, as it was left. */
+function goForward(router) {
+  const next = ahead.at(-1);
+  if (!next) return false;
+  ahead = ahead.slice(0, -1);
+  backing = "forward";
+  returned = next;
+  router.push(next.url, { scroll: false });
+  return true;
+}
+
+// How far the mouse goes, mostly sideways, with the right button held, to count as going back or forward.
+const GESTURE_PX = 80;
+const MOVED_PX = 10;
+
+/**
+ * Back and forward by the mouse (Dec 2026, in place of the Back button): the right button held and the mouse drawn
+ * to the left goes back a screen, to the right forward again; a hint in the middle of the screen says which while it is
+ * drawn. A right click that isn't drawn still opens the browser's menu; one that is, doesn't. Where the browser opens
+ * its menu as the button goes down (macOS, Linux) the menu comes first, as always. Returns the hint: "back",
+ * "forward" or null.
+ */
+function useGesture(router) {
+  const [hint, setHint] = useState(null);
+  useEffect(() => {
+    let g = null;
+    let swallow = false;
+    const show = (h) => setHint((was) => (was === h ? was : h));
+    const dirOf = (e) => {
+      const dx = e.clientX - g.x;
+      const dy = e.clientY - g.y;
+      if (Math.abs(dx) < GESTURE_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return null;
+      if (dx < 0) return trail.length > 1 ? "back" : null;
+      return ahead.length ? "forward" : null;
+    };
+    const onDown = (e) => {
+      g = e.button === 2 ? { x: e.clientX, y: e.clientY, moved: false } : null;
+      swallow = false;
+    };
+    const onMove = (e) => {
+      if (!g) return;
+      if (!(e.buttons & 2)) { g = null; show(null); return; }
+      if (Math.abs(e.clientX - g.x) > MOVED_PX || Math.abs(e.clientY - g.y) > MOVED_PX) g.moved = true;
+      show(dirOf(e));
+    };
+    const onUp = (e) => {
+      if (e.button !== 2 || !g) return;
+      const dir = dirOf(e);
+      swallow = g.moved;
+      g = null;
+      show(null);
+      if (dir === "back") goBack(router);
+      else if (dir === "forward") goForward(router);
+    };
+    // Drawn, not clicked: no menu after it.
+    const onMenu = (e) => {
+      if (swallow || g?.moved) { e.preventDefault(); swallow = false; }
+    };
+    const onLeave = () => { g = null; show(null); };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("contextmenu", onMenu, true);
+    window.addEventListener("blur", onLeave);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("contextmenu", onMenu, true);
+      window.removeEventListener("blur", onLeave);
+    };
+  }, [router]);
+  return hint;
 }

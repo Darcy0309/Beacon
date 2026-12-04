@@ -1,7 +1,7 @@
 /**
- * The screens someone has been on in this tab, for the Back button (Sean, Dec 2026: "just a back to the previous screen
- * option… I don't wanna have to keep going back to redo everything"). A screen is a path: its filters, dates and pages
- * are the same screen, its address kept up to date, so Back leaves it whole rather than undoing them one by one.
+ * The screens someone has been on in this tab, for going back (Sean, Dec 2026: "just a back to the previous screen
+ * option… I don't wanna have to keep going back to redo everything"; a right-button drag to the left since, Dec 2026).
+ * A screen is a path: its filters, dates and pages are the same screen, its address kept up to date, so Back leaves it whole rather than undoing them one by one.
  * Pure, for the component and its tests.
  *
  *   screen   { path, url, kept: { [name]: value }, scroll: { y, tables } | null }
