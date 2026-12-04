@@ -1,20 +1,23 @@
 import { cn } from "@/lib/utils";
+import TableHeadFollow from "@/components/ui/table-head-follow";
 
 /**
  * A table in its own scroll, no taller than the screen, so its headings stay in view down a long list (Sean, Nov and
  * Dec 2026: "lock the header row please (and all listed sections with the site if possible)"). A short one is as it
  * was. Not on a phone (a scroll inside the page's is a nuisance there) or in print. Inside a shorter box of its own,
- * that box sets --table-max to its height.
+ * that box sets --table-max to its height. When the page scrolls the box up past the top bar, its headings follow it
+ * down, under the bar (table-head-follow.jsx; Dec 2026).
  */
 function Table({ className, ...props }) {
   return (
     <div className="relative w-full overflow-x-auto md:max-h-[var(--table-max,calc(100svh-5rem))] md:overflow-y-auto print:max-h-none print:overflow-visible" data-table-scroll>
       <table className={cn("w-full caption-bottom text-sm", className)} {...props} />
+      <TableHeadFollow />
     </div>
   );
 }
 function TableHeader({ className, ...props }) {
-  return <thead className={cn("bg-card shadow-[0_1px_0_var(--panel-border)] md:sticky md:top-0 md:z-10 print:static [&_tr]:border-b [&_tr]:border-[var(--panel-border)]", className)} {...props} />;
+  return <thead className={cn("relative z-10 bg-card shadow-[0_1px_0_var(--panel-border)] md:sticky md:top-0 print:static print:transform-none [&_tr]:border-b [&_tr]:border-[var(--panel-border)]", className)} {...props} />;
 }
 function TableBody({ className, ...props }) {
   return <tbody className={cn("[&_tr:last-child]:border-0", className)} {...props} />;
