@@ -5,7 +5,8 @@
  * a Lead emails nobody and waits on the QA page; an administrator holds it
  * back with a note, its manager is told and sees it on the lead sheet,
  * marks it fixed, and the hourly clearing sends it; a held appointment goes
- * as an administrator passes its QA.
+ * as an administrator passes its QA. An administrator changing the result of one still waiting (Sean, Dec 2026: two
+ * emails went for one appointment) puts it right: one waiting, still the manager's, sent with the result saved last.
  *
  * Needs the app started with SMTP_HOST=127.0.0.1 SMTP_PORT=2525 (any
  * SMTP_USER and SMTP_PASSWORD), and PUSH_DELIVER_SECRET set to TEST_PUSH_SECRET
@@ -105,6 +106,36 @@ try {
   check("passed in QA, its email goes to the client", Boolean(await until(() => sent().length === 2, { timeout: 15000 })) && hold(shop)[0]?.status === "sent"
     && sql(`select qa_status from public.appointments where id = ${appt}`) === "passed", JSON.stringify(hold(shop)));
 
+  section("An administrator changes the result of one still waiting");
+  const g2 = Number(sql(`insert into public.leads (company_name, contact_name, project_id, assigned_user_id) values (${lit(`${TAG} G2 Logistics`)}, 'Gina', ${APPT}, ${SEAN}) returning id`));
+  sql(`insert into public.insurance_details (lead_id, ultimate_xdate, pkg_xdate) values (${g2}, '2027-03-01', '2027-03-01')`);
+  const day = sql("select ((now() at time zone public.business_tz())::date + 4)::text");
+  const g2call = Number(sql(`insert into public.call_records (lead_id, project_id, user_id, call_date, result_id, call_result, stage) values (${g2}, ${APPT}, ${SEAN}, now(), ${result}, 'Appointment', 'appt') returning id`));
+  const g2appt = Number(sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time, qa_status, call_record_id)
+    values (${g2}, ${SEAN}, ${APPT}, ${lit(day)}, '11:00 AM', 'pending', ${g2call}) returning id`));
+  sql(`update public.call_records set appointment_id = ${g2appt} where id = ${g2call}`);
+  sql(`update public.leads set result_id = ${result}, call_result_appt = 'Appointment', stage = 'appt' where id = ${g2}`);
+  sql(`insert into public.delivery_holds (lead_id, call_record_id, appointment_id, kind, label, user_id, project_id) values (${g2}, ${g2call}, ${g2appt}, 'appointment', 'Appointment', ${SEAN}, ${APPT})`);
+  await admin.go(`/leads/${g2}`, 5000);
+  await pick(admin, "Appointment-Phone");
+  await until(() => admin.ev(`!!document.querySelector('input[name="appt_date"]')`));
+  if (!(await admin.ev(`document.querySelector('input[name="appt_date"]').value`))) await admin.fill('input[name="appt_date"]', day);
+  await admin.fill('select[name="appt_time"]', "11:00 AM");
+  await admin.click("button", "Save:");
+  const fixed = await until(() => { const h = JSON.parse(sql(`select coalesce(json_agg(t), '[]') from (select status, label, user_id, call_record_id from public.delivery_holds where lead_id = ${g2}) t`));
+    return h.length && h[0].label === "Appointment-Phone" ? h : null; }, { timeout: 15000 });
+  check("one waiting, not two: the result saved last", fixed?.length === 1 && fixed[0].label === "Appointment-Phone" && fixed[0].status === "held" && fixed[0].call_record_id !== g2call, JSON.stringify(fixed));
+  check("…still the manager's who set it", fixed?.[0]?.user_id === SEAN, JSON.stringify(fixed));
+  check("…the one appointment, moved not doubled", sql(`select count(*) from public.appointments where lead_id = ${g2}`) === "1");
+  await admin.go("/qa", 5000);
+  await until(() => admin.ev(`[...document.querySelectorAll('[data-list-row]')].some((r) => r.innerText.includes(${JSON.stringify(`${TAG} G2 Logistics`)}))`));
+  await admin.ev(`(() => { const r = [...document.querySelectorAll('[data-list-row]')].find((x) => x.innerText.includes(${JSON.stringify(`${TAG} G2 Logistics`)})); [...r.querySelectorAll('button')].find((b) => /Pass/.test(b.textContent))?.click(); })()`);
+  // Each email a lead's sheet goes out as is kept, one a delivery address.
+  const g2sent = () => JSON.parse(sql(`select coalesce(json_agg(d.result), '[]') from public.lead_deliveries d where d.lead_id = ${g2}`));
+  await until(() => g2sent().length >= 1 || null, { timeout: 15000 });
+  await sleep(2500);
+  check("passed: one email to the client, not two, with the result put right", g2sent().length === 1 && g2sent()[0] === "Appointment-Phone", JSON.stringify(g2sent()));
+
   section("One cut off part way (Sean, Nov 2026: still sitting in QA)");
   const lodge = Number(sql(`insert into public.leads (company_name, contact_name, phone, city, state, project_id, assigned_user_id)
     values (${lit(`${TAG} Elks Lodge`)}, 'Lou', '310-829-2482', 'Santa Monica', 'CA', ${DBDV}, ${SEAN}) returning id`));
@@ -114,7 +145,7 @@ try {
     (${lodge}, 'lead', 'Lead', ${SEAN}, ${DBDV}, 'sending', now() - interval '20 minutes'),
     (${busy}, 'lead', 'Lead', ${SEAN}, ${DBDV}, 'sending', now())`);
   const again = await flush();
-  check("the next clearing sends the one cut off", again.due === true && Boolean(await until(() => sent().length === 3, { timeout: 15000 })) && hold(lodge)[0]?.status === "sent",
+  check("the next clearing sends the one cut off", again.due === true && Boolean(await until(() => sent().length === 4, { timeout: 15000 })) && hold(lodge)[0]?.status === "sent",
     JSON.stringify([again, hold(lodge)]));
   check("…but leaves one being sent this minute alone", hold(busy)[0]?.status === "sending", JSON.stringify(hold(busy)));
 } finally {
@@ -125,6 +156,7 @@ try {
   if (deliveryBefore) sql(`update public.app_settings set value = ${lit(deliveryBefore)}::jsonb where key = 'delivery'`);
   else sql("delete from public.app_settings where key = 'delivery'");
   sql(`delete from public.delivery_holds where lead_id in (select id from public.leads where company_name like ${like})`);
+  sql(`delete from public.insurance_details where lead_id in (select id from public.leads where company_name like ${like})`);
   sql(`delete from public.lead_deliveries where lead_id in (select id from public.leads where company_name like ${like})`);
   sql(`delete from public.notifications where title like ${lit(`%${TAG}%`)} or body like ${lit(`%${TAG}%`)}`);
   sql(`delete from public.pay_events where lead_id in (select id from public.leads where company_name like ${like})`);

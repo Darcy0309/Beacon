@@ -21,13 +21,26 @@ export async function readDeliverySettings(db) {
 /** Which kind a delivering call result is: an appointment (set, confirmed or cancelled), else a lead. */
 export const holdKind = (result) => (result?.effect === "appointment" || APPOINTMENT_NOTICES[result?.effect] ? "appointment" : "lead");
 
-/** Hold a call's lead or appointment instead of emailing the client now. */
+/**
+ * Hold a call's lead or appointment instead of emailing the client now. One the lead already has waiting (not sent yet)
+ * of the same kind is put right instead (Sean, Dec 2026: an administrator changed the result David saved, Appointment
+ * to Appointment-Phone, and both went to the client): it sends the result saved last, and stays with the manager
+ * whose it was.
+ */
 export async function holdDelivery(admin, { leadId, callRecordId, result, userId }) {
   const { data: call } = await admin.from("call_records").select("appointment_id, project_id").eq("id", callRecordId).maybeSingle();
-  const { error } = await admin.from("delivery_holds").insert({
-    lead_id: leadId, call_record_id: callRecordId, appointment_id: call?.appointment_id ?? null, project_id: call?.project_id ?? null,
-    kind: holdKind(result), label: String(result?.name ?? "").slice(0, 80) || null, user_id: userId ?? null,
-  });
+  const kind = holdKind(result);
+  const what = { call_record_id: callRecordId, appointment_id: call?.appointment_id ?? null, project_id: call?.project_id ?? null, label: String(result?.name ?? "").slice(0, 80) || null };
+  const { data: waiting, error: readError } = await admin.from("delivery_holds").select("id")
+    .eq("lead_id", leadId).eq("kind", kind).in("status", ["held", "failed"]).order("id", { ascending: false }).limit(1).maybeSingle();
+  if (readError) throw readError;
+  if (waiting) {
+    // Still waiting as it's put right: one being sent this moment is left to go, and this held on its own.
+    const { data: kept, error } = await admin.from("delivery_holds").update(what).eq("id", waiting.id).in("status", ["held", "failed"]).select("id");
+    if (error) throw error;
+    if (kept?.length) return;
+  }
+  const { error } = await admin.from("delivery_holds").insert({ lead_id: leadId, kind, user_id: userId ?? null, ...what });
   if (error) throw error;
 }
 
