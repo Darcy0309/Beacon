@@ -339,7 +339,10 @@ export async function getLeadAppointmentUpdates(leadId) {
 export async function getAppointmentUpdatesFeed({ from, to, companyId = null, companyIds = null, status = null }) {
   const supabase = await createClient();
   let q = supabase.rpc("appointment_updates_between", { p_from: from, p_to: to }).select(UPDATE_COLUMNS)
-    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1000);
+    // Newest first; updates made together (the hourly Valid-Not Updated, an import's old appointments all at once, Sean
+    // Dec 2026: "it sorted the list by oldest 1st") by their appointment, newest first.
+    .order("created_at", { ascending: false }).order("appointment(appt_date)", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: false }).limit(1000);
   if (companyId) q = q.eq("company_id", Number(companyId));
   // A Sales Rep's clients (none: nothing).
   if (companyIds) q = q.in("company_id", companyIds.length ? companyIds : [0]);
