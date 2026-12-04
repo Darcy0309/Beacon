@@ -40,7 +40,7 @@ import { addDays, daysBetween, formatIso, formatRange, isIsoDate, monthGrid, mon
 import { hoursLabel, TILE_PERIODS, tileRange, VIEW_PERIODS, viewRange } from "@/lib/pay";
 import { getRecentLeads } from "@/features/leads/queries";
 import { getProjects } from "@/features/projects/queries";
-import { getMyWorkload, getReps } from "@/features/users/queries";
+import { getMyWorkload } from "@/features/users/queries";
 import { getCurrentUser } from "@/lib/server/session";
 import { getClientActivity, getClientCampaigns, getClientDashboard, getClientPipeline, getClientSales, getRenewalConversion } from "@/features/dashboard/queries";
 import ClientActivity from "@/features/dashboard/components/client-activity";
@@ -237,6 +237,9 @@ export default async function Dashboard({ searchParams }) {
     } else {
       rv = readView(sp, { keyParam: "rl", dateParam: "rd", keys: RECENT_PERIODS.map(([k]) => k), today: businessToday, time: rules.time });
     }
+    // The team's production today: Appointments by Rep, and Daily Production on today (one read for both).
+    const todays = lazy(() => getProduction({ from: businessToday, to: businessToday }));
+    const onToday = v.range.from === businessToday && v.range.to === businessToday;
     // The campaign type the administrator's figures count (Campaign Types phase 4, ?ct=): Insurance to begin with.
     const campaign = lazy(() => readCampaign(sp?.ct));
     const tiles = lazy(async () => {
@@ -301,11 +304,16 @@ export default async function Dashboard({ searchParams }) {
               params={otherParams(sp, "cm")} allHref="/appointments" stacked />
           )} />
       ),
-      // Appointments by Rep, read on its own (not with the whole of the dashboard's stats).
-      reps: <Streamed name="reps" fallback={skeleton("reps")} load={getReps} render={(reps) => <RepsCard reps={reps} />} />,
+      // Appointments by Rep: those each set today (Sean, Dec 2026: it counted every appointment, the old system's loaded
+      // too, with no way to tell when; another day's are on Daily Production), as Daily Production counts them.
+      reps: (
+        <Streamed name="reps" fallback={skeleton("reps")} load={todays} render={(rows) => (
+          <RepsCard today reps={rows.filter((r) => r.appts > 0).sort((a, b) => b.appts - a.appts || a.name.localeCompare(b.name)).map((r) => ({ name: r.name, appts: r.appts }))} />
+        )} />
+      ),
       // The team's day: every manager's production, then everyone's calls on the Lighthouse phone.
       production: (
-        <Streamed name="production" fallback={skeleton("production")} load={() => getProduction(v.range)} render={(rows) => (
+        <Streamed name="production" fallback={skeleton("production")} load={() => (onToday ? todays() : getProduction(v.range))} render={(rows) => (
           <DailyProductionCard rows={rows} view={v} timeZone={tz}
             picker={
               // Any manager's dashboard, as they see it.
@@ -609,14 +617,14 @@ function RecentLeadsCard({ leads, reps }) {
   );
 }
 
-/** Appointments per rep, busiest first. */
-function RepsCard({ reps }) {
+/** Appointments per rep, busiest first: all of them, or (`today`) those set today. */
+function RepsCard({ reps, today = false }) {
   return (
-    <Card>
-      <SectionHeader label="Appointments by Rep" icon={Radio} />
+    <Card data-reps-card={today ? "today" : "all"}>
+      <SectionHeader label={today ? "Appointments by Rep · Today" : "Appointments by Rep"} icon={Radio} />
       <div className="space-y-3 p-4">
         {reps.length === 0 && (
-          <p className="text-sm text-muted-foreground">No appointments recorded yet.</p>
+          <p className="text-sm text-muted-foreground">{today ? "No appointments set today yet." : "No appointments recorded yet."}</p>
         )}
         {reps.map((r, i) => (
           <MetricBar key={r.name} label={r.name} value={r.appts}
