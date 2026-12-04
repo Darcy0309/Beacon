@@ -1025,11 +1025,13 @@ html[data-wallpaper="live-waves"] { --progress-a: #06b6d4; --progress-b: #8b5cf6
 html[data-wallpaper="live-glow"] { --progress-a: #06b6d4; --progress-b: #8b5cf6; }
 html[data-wallpaper="live-starfield"] { --progress-a: #60a5fa; --progress-b: #c4b5fd; }
 
-/* The page loader (page-loader.jsx): the Signature sphere breathing, a cyan light running
-   around it one way and a purple one the other, each a comet with a fading tail. */
+/* The page loader (page-loader.jsx): the Signature sphere breathing, a light blue light running
+   around it one way and a deep blue one the other, each a comet with a fading tail: the two blues
+   of the Signature Marketing logo (Sean, Dec 2026: "instead of pink/purple"). */
 .page-loader { animation: page-loader-in 0.35s ease 0.15s both; }
 .page-loader-mark {
-  --loader-purple: #a06cf0;
+  --loader-light: #6fa3d4;
+  --loader-deep: #4a53b8;
   position: relative;
   width: 9.5rem;
   height: 9.5rem;
@@ -1041,7 +1043,7 @@ html[data-wallpaper="live-starfield"] { --progress-a: #60a5fa; --progress-b: #c4
   border-radius: 9999px;
   pointer-events: none;
   inset: 18%;
-  background: radial-gradient(circle, color-mix(in oklab, var(--primary) 28%, transparent), transparent 70%);
+  background: radial-gradient(circle, color-mix(in oklab, var(--loader-light) 28%, transparent), transparent 70%);
   animation: page-loader-glow 2.4s ease-in-out infinite;
 }
 .page-loader-sphere {
@@ -1058,9 +1060,9 @@ html[data-wallpaper="live-starfield"] { --progress-a: #60a5fa; --progress-b: #c4
   position: absolute;
   inset: 1px;
   border-radius: 9999px;
-  border: 1px solid color-mix(in oklab, var(--primary) 16%, transparent);
+  border: 1px solid color-mix(in oklab, var(--loader-light) 16%, transparent);
 }
-.page-loader-orbit-in::before { border-color: color-mix(in oklab, var(--loader-purple) 16%, transparent); }
+.page-loader-orbit-in::before { border-color: color-mix(in oklab, var(--loader-deep) 16%, transparent); }
 .page-loader-orbit-out { inset: 0; animation: page-loader-spin 1.15s linear infinite; }
 .page-loader-orbit-in { inset: 12%; animation: page-loader-spin 1.7s linear infinite reverse; }
 /* The tail: a conic sweep, masked down to a thin ring. The head beside it is not masked, so it glows. */
@@ -1072,10 +1074,10 @@ html[data-wallpaper="live-starfield"] { --progress-a: #60a5fa; --progress-b: #c4
   mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
 }
 .page-loader-orbit-out .page-loader-ring {
-  background: conic-gradient(from 0deg, transparent 0 40%, color-mix(in oklab, var(--primary) 30%, transparent) 70%, var(--primary));
+  background: conic-gradient(from 0deg, transparent 0 40%, color-mix(in oklab, var(--loader-light) 30%, transparent) 70%, var(--loader-light));
 }
 .page-loader-orbit-in .page-loader-ring {
-  background: conic-gradient(from 180deg, var(--loader-purple), color-mix(in oklab, var(--loader-purple) 35%, transparent) 30%, transparent 60% 100%);
+  background: conic-gradient(from 180deg, var(--loader-deep), color-mix(in oklab, var(--loader-deep) 35%, transparent) 30%, transparent 60% 100%);
 }
 .page-loader-head {
   position: absolute;
@@ -1087,8 +1089,8 @@ html[data-wallpaper="live-starfield"] { --progress-a: #60a5fa; --progress-b: #c4
   border-radius: 9999px;
   background: #fff;
 }
-.page-loader-orbit-out .page-loader-head { box-shadow: 0 0 6px 2px var(--primary), 0 0 18px 6px color-mix(in oklab, var(--primary) 55%, transparent); }
-.page-loader-orbit-in .page-loader-head { top: auto; bottom: -2px; box-shadow: 0 0 6px 2px var(--loader-purple), 0 0 18px 6px color-mix(in oklab, var(--loader-purple) 55%, transparent); }
+.page-loader-orbit-out .page-loader-head { box-shadow: 0 0 6px 2px var(--loader-light), 0 0 18px 6px color-mix(in oklab, var(--loader-light) 55%, transparent); }
+.page-loader-orbit-in .page-loader-head { top: auto; bottom: -2px; box-shadow: 0 0 6px 2px var(--loader-deep), 0 0 18px 6px color-mix(in oklab, var(--loader-deep) 55%, transparent); }
 .page-loader-dots span { animation: page-loader-dot 1.2s ease-in-out infinite; }
 .page-loader-dots span:nth-child(2) { animation-delay: 0.2s; }
 .page-loader-dots span:nth-child(3) { animation-delay: 0.4s; }
@@ -1099,7 +1101,7 @@ html[data-wallpaper="live-starfield"] { --progress-a: #60a5fa; --progress-b: #c4
 @keyframes page-loader-spin { to { transform: rotate(360deg); } }
 @keyframes page-loader-breathe {
   0%, 100% { transform: scale(0.95); filter: drop-shadow(0 0 0 transparent); }
-  50%      { transform: scale(1.03); filter: drop-shadow(0 0 12px color-mix(in oklab, var(--primary) 45%, transparent)); }
+  50%      { transform: scale(1.03); filter: drop-shadow(0 0 12px color-mix(in oklab, var(--loader-light, var(--primary)) 45%, transparent)); }
 }
 @keyframes page-loader-glow {
   0%, 100% { opacity: 0.45; transform: scale(0.9); }

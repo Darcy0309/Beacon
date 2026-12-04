@@ -36,3 +36,23 @@ export default function SignatureLogo({ className }) {
     </svg>
   );
 }
+
+/**
+ * The Signature Marketing sphere alone, its two blues as in the logo (Sean, Dec 2026: the page loader "to match as
+ * close as possible to the blue signature logo instead of pink/purple"). Fills its box.
+ */
+export function SignatureSphere({ className }) {
+  const id = `sms${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  return (
+    <svg viewBox="1 0 104 104" className={className} aria-hidden>
+      <defs>
+        <linearGradient id={`${id}L`} x1="0.15" y1="0" x2="0.55" y2="1">{stops(SPHERE_LEFT_STOPS)}</linearGradient>
+        <linearGradient id={`${id}R`} x1="0.3" y1="0" x2="0.7" y2="1">{stops(SPHERE_RIGHT_STOPS)}</linearGradient>
+      </defs>
+      <g transform="scale(0.125)">
+        <path d={SPHERE_LEFT} fill={`url(#${id}L)`} stroke="#fff" strokeOpacity="0.45" strokeWidth="5" />
+        <path d={SPHERE_RIGHT} fill={`url(#${id}R)`} stroke="#fff" strokeOpacity="0.25" strokeWidth="5" />
+      </g>
+    </svg>
+  );
+}

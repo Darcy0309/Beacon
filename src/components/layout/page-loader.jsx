@@ -1,18 +1,18 @@
 "use client";
 
-import { SphereGlyph, useLogoId } from "@/components/brand/logo-mark";
+import { SignatureSphere } from "@/components/brand/signature-logo";
 import TopbarFrame from "@/components/layout/topbar-frame";
 
 /**
  * The page on its way (Sean, Oct 2026): the Signature sphere, breathing, with
- * a cyan light and a purple one running around it in opposite directions,
+ * two lights running around it in opposite directions, all in the blues of the
+ * Signature Marketing logo (Dec 2026: "instead of pink/purple"),
  * under the page's own top bar, its shape there and its contents still to
  * come (topbar-frame.jsx), so nothing jumps when it lands. It fades in a beat late, so a page that arrives at once never
  * flashes it. Still, with a slow pulse, for anyone who turns motion off
  * (globals.css, .page-loader).
  */
 export default function PageLoader({ label = "Loading" }) {
-  const id = useLogoId();
   return (
     <div className="flex flex-1 flex-col" aria-busy="true" data-page-loader>
       {/* The page's own top bar, its shape already there, what goes in it still to come. */}
@@ -33,9 +33,7 @@ export default function PageLoader({ label = "Loading" }) {
           <div className="page-loader-mark" aria-hidden>
             <span className="page-loader-orbit page-loader-orbit-out"><span className="page-loader-ring" /><span className="page-loader-head" /></span>
             <span className="page-loader-orbit page-loader-orbit-in"><span className="page-loader-ring" /><span className="page-loader-head" /></span>
-            <svg viewBox="0 0 64 64" className="page-loader-sphere">
-              <SphereGlyph id={id} />
-            </svg>
+            <SignatureSphere className="page-loader-sphere" />
           </div>
           <p className="eyebrow text-muted-foreground">
             {label}<span className="page-loader-dots" aria-hidden><span>.</span><span>.</span><span>.</span></span>
