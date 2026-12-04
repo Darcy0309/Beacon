@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { arrive, readTrail } from "@/lib/screen-trail";
@@ -100,19 +101,8 @@ export default function ScreenTrail({ userId }) {
     if (changed && back === "forward") scrollBack(returned?.scroll);
   }, [path, url, userId]);
 
-  const hint = useGesture(router);
-  if (!hint) return null;
-  const Arrow = hint === "back" ? ArrowLeft : ArrowRight;
-  return (
-    <div role="status" aria-live="polite" data-gesture-hint={hint}
-      className="pointer-events-none fixed inset-x-0 top-1/2 z-[100] flex -translate-y-1/2 justify-center">
-      <span className="surface-chip inline-flex items-center gap-2 rounded-full border border-primary/40 px-4 py-2 text-xs font-bold uppercase tracking-[0.14em] text-primary shadow-lg">
-        {hint === "back" ? <Arrow className="size-4" /> : null}
-        {hint === "back" ? "Back" : "Forward"}
-        {hint === "forward" ? <Arrow className="size-4" /> : null}
-      </span>
-    </div>
-  );
+  const gesture = useGesture(router);
+  return <GestureOverlay gesture={gesture} />;
 }
 
 /** Back to the screen before this one, as it was left: its filters, its search, where it was scrolled. */
@@ -139,28 +129,34 @@ function goForward(router) {
 }
 
 // How far the mouse goes, mostly sideways, with the right button held, to count as going back or forward.
-const GESTURE_PX = 80;
+const GESTURE_PX = 120;
 const MOVED_PX = 10;
+// How long the sweep across the screen plays once it goes.
+const GO_MS = 700;
 
 /**
  * Back and forward by the mouse (Dec 2026, in place of the Back button): the right button held and the mouse drawn
- * to the left goes back a screen, to the right forward again; a hint in the middle of the screen says which while it is
- * drawn. A right click that isn't drawn still opens the browser's menu; one that is, doesn't. Where the browser opens
- * its menu as the button goes down (macOS, Linux) the menu comes first, as always. Returns the hint: "back",
- * "forward" or null.
+ * to the left goes back a screen, to the right forward again. As it is drawn, the side it is drawn to lights up and a
+ * ring fills around an arrow; full, it is ready, and let go, a light sweeps across the screen as it goes. A right click
+ * that isn't drawn still opens the browser's menu; one that is, doesn't. Where the browser opens its menu as the button
+ * goes down (macOS, Linux) the menu comes first, as always.
+ *
+ * Returns null, or { dir: "back" | "forward", progress: 0–1, ready, can (a screen to go to), going }.
  */
 function useGesture(router) {
-  const [hint, setHint] = useState(null);
+  const [state, setState] = useState(null);
   useEffect(() => {
     let g = null;
     let swallow = false;
-    const show = (h) => setHint((was) => (was === h ? was : h));
-    const dirOf = (e) => {
+    let done = 0;
+    const read = (e) => {
       const dx = e.clientX - g.x;
       const dy = e.clientY - g.y;
-      if (Math.abs(dx) < GESTURE_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return null;
-      if (dx < 0) return trail.length > 1 ? "back" : null;
-      return ahead.length ? "forward" : null;
+      if (Math.abs(dx) < MOVED_PX || Math.abs(dx) < Math.abs(dy)) return null;
+      const dir = dx < 0 ? "back" : "forward";
+      const can = dir === "back" ? trail.length > 1 : ahead.length > 0;
+      const progress = Math.min(1, Math.abs(dx) / GESTURE_PX);
+      return { dir, progress, can, ready: can && progress >= 1 && Math.abs(dx) >= Math.abs(dy) * 1.5, going: false };
     };
     const onDown = (e) => {
       g = e.button === 2 ? { x: e.clientX, y: e.clientY, moved: false } : null;
@@ -168,36 +164,67 @@ function useGesture(router) {
     };
     const onMove = (e) => {
       if (!g) return;
-      if (!(e.buttons & 2)) { g = null; show(null); return; }
+      if (!(e.buttons & 2)) { g = null; setState(null); return; }
       if (Math.abs(e.clientX - g.x) > MOVED_PX || Math.abs(e.clientY - g.y) > MOVED_PX) g.moved = true;
-      show(dirOf(e));
+      setState(read(e));
     };
     const onUp = (e) => {
       if (e.button !== 2 || !g) return;
-      const dir = dirOf(e);
+      const now = read(e);
       swallow = g.moved;
       g = null;
-      show(null);
-      if (dir === "back") goBack(router);
-      else if (dir === "forward") goForward(router);
+      if (now?.ready && (now.dir === "back" ? goBack(router) : goForward(router))) {
+        setState({ ...now, progress: 1, going: true });
+        clearTimeout(done);
+        done = setTimeout(() => setState(null), GO_MS);
+      } else setState(null);
     };
     // Drawn, not clicked: no menu after it.
     const onMenu = (e) => {
       if (swallow || g?.moved) { e.preventDefault(); swallow = false; }
     };
-    const onLeave = () => { g = null; show(null); };
+    const onLeave = () => { g = null; setState((s) => (s?.going ? s : null)); };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onLeave, true);
     window.addEventListener("contextmenu", onMenu, true);
     window.addEventListener("blur", onLeave);
     return () => {
+      clearTimeout(done);
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onLeave, true);
       window.removeEventListener("contextmenu", onMenu, true);
       window.removeEventListener("blur", onLeave);
     };
   }, [router]);
-  return hint;
+  return state;
+}
+
+const RING = 2 * Math.PI * 54;
+
+/** The gesture on screen, over everything (globals.css, .nav-gesture): the lit side, the ring and its arrow, the sweep. */
+function GestureOverlay({ gesture }) {
+  if (!gesture || typeof document === "undefined") return null;
+  const { dir, progress, ready, can, going } = gesture;
+  const Arrow = dir === "back" ? ArrowLeft : ArrowRight;
+  const label = !can ? (dir === "back" ? "Nothing to go back to" : "Nothing to go forward to") : dir === "back" ? "Back" : "Forward";
+  return createPortal(
+    <div className="nav-gesture" aria-hidden data-dir={dir} data-ready={ready || undefined} data-can={can || undefined}
+      data-going={going || undefined} data-gesture-hint={ready || going ? dir : undefined} style={{ "--p": progress }}>
+      <div className="nav-gesture-edge" />
+      {going ? <div className="nav-gesture-sweep" /> : null}
+      <div className="nav-gesture-orb">
+        <svg viewBox="0 0 120 120" className="nav-gesture-ring">
+          <circle cx="60" cy="60" r="54" className="nav-gesture-track" />
+          <circle cx="60" cy="60" r="54" className="nav-gesture-fill" strokeDasharray={RING} strokeDashoffset={RING * (1 - progress)} />
+        </svg>
+        <Arrow className="nav-gesture-arrow" strokeWidth={2.5} />
+        <span className="nav-gesture-label">{label}</span>
+      </div>
+    </div>,
+    document.body,
+  );
 }
