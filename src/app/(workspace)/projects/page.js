@@ -82,6 +82,7 @@ export default async function ProjectsPage({ searchParams }) {
   // what we have to work with"): each once, on the appointment project it is on; those resolved left out.
   const viableLeads = stats.total.active;
   // Contract value across active work: the active projects' own (Program Funding's total, else the form's Contract value).
+  // In whole dollars (Sean, Dec 2026: "$1,200, but why does the top # only say $1k?").
   const activeProjects = projects.filter((p) => p.status === "Active");
   const contract = activeProjects.reduce((s, p) => s + Number(p.amount ?? 0), 0);
 
@@ -131,7 +132,7 @@ export default async function ProjectsPage({ searchParams }) {
       icon: CalendarCheck, accent: "var(--neon-violet)",
       series: [apptsSet.appt, apptsSet.dbdev], seriesLabels: ["Appts", "DB Dev"], seriesTitles: ["Set on appointment projects", "Set on database development projects"],
       seriesCaption: "By the kind of project they were set on" },
-    ...(client ? [] : [{ label: "Contract Value", value: contract ? `$${Math.round(contract / 1000)}k` : "—", note: "across active work",
+    ...(client ? [] : [{ label: "Contract Value", value: contract ? `$${Math.round(contract).toLocaleString("en-US")}` : "—", note: "across active work",
       icon: DollarSign, accent: "var(--neon-amber)",
       series: byAmount.map((p) => p.amount), seriesLabels: byAmount.map((p) => short(p.name)), seriesTitles: byAmount.map((p) => p.name),
       seriesCaption: activeProjects.filter((p) => p.amount > 0).length > byAmount.length ? `By project · top ${byAmount.length}` : "By project" }]),
