@@ -153,7 +153,14 @@ function tallyOf(rows, key, range, today, hours = null) {
  */
 export async function getTeamTiles({ today, ranges, rep = null, campaign = null }) {
   const supabase = await createClient();
-  const report = (r) => supabase.rpc("production_report", { p_from: r.from, p_to: r.to, p_project_id: null, p_user_id: null });
+  // The two tiles over the same period (the pay period, to begin with) share one read.
+  const reports = new Map();
+  const report = (r) => {
+    const key = `${r.from}|${r.to}`;
+    // A real promise: a query builder awaited twice reads twice.
+    if (!reports.has(key)) reports.set(key, Promise.resolve(supabase.rpc("production_report", { p_from: r.from, p_to: r.to, p_project_id: null, p_user_id: null })));
+    return reports.get(key);
+  };
   // A day by the hour (client, Nov 2026); a Sales Rep's clients' only when one is chosen; the campaign type's (phase 4).
   const hourly = (r) => (r.from === r.to ? withCampaign(supabase.rpc("production_hours", { p_day: r.from, ...(rep ? { p_rep: rep } : {}) }), campaign) : Promise.resolve({ data: null }));
   // Active Clients: a Sales Rep's, or a campaign type's (every Sales Rep's), counted apart.
