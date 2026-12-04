@@ -11,6 +11,10 @@ import { MONTHS, addDays, daysBetween, formatRange, isIsoDate } from "@/lib/date
 import { getBusinessToday } from "@/lib/server/business-day";
 import { cn } from "@/lib/utils";
 
+// A performance unit for each lead developed, two for each appointment set (Sean, Dec 2026).
+const LEAD_UNITS = 1;
+const APPT_UNITS = 2;
+
 export const dynamic = "force-dynamic";
 
 // The pay period to begin with (Sean, Oct 2026), or a day, a week or a month.
@@ -83,18 +87,19 @@ export default async function AccountManagersPage({ searchParams }) {
     return s ? { developed: s.developed, called: s.called, appts: s.appts, invalid: s.invalidLeads.map((n, i) => n + s.invalidAppts[i]) }
       : { developed: zero, called: zero, appts: zero, invalid: zero };
   };
-  // Performance: the leads they developed and the appointments they set, against the top performer's (100%).
-  const score = (m) => did(m).developed + did(m).appts;
+  // Performance in units (Sean, Dec 2026: "2 units for an appt & 1 for a lead … easier to get leads, so we double the
+  // units for an appt"), against the top performer's (100%).
+  const score = (m) => did(m).developed * LEAD_UNITS + did(m).appts * APPT_UNITS;
   const best = Math.max(0, ...managers.map(score));
   const rows = managers.map((m) => {
     const d = did(m);
     return { id: m.id, name: m.name, initials: m.initials, region: m.region, active: m.active, held: m.leads,
       developed: d.developed, called: d.called, appts: d.appts, invalidAppts: d.invalidAppts, invalidLeads: d.invalidLeads,
       hours: worked.get(m.id) ?? 0, stale: stale[m.id]?.length ?? 0, staleProjects: stale[m.id] ?? [], series: seriesOf(m.id),
-      perf: best ? Math.round((score(m) / best) * 100) : 0 };
+      units: score(m), perf: best ? Math.round((score(m) / best) * 100) : 0 };
   });
-  const top = rows.filter((r) => r.developed + r.appts > 0)
-    .sort((x, y) => y.developed + y.appts - (x.developed + x.appts) || y.appts - x.appts).slice(0, 3);
+  // The top three by units; even, the one with more appointments first.
+  const top = rows.filter((r) => r.units > 0).sort((x, y) => y.units - x.units || y.appts - x.appts).slice(0, 3);
   const total = (key) => rows.reduce((n, r) => n + r[key], 0);
   const hoursOf = (minutes) => `${(Math.round((minutes / 60) * 10) / 10).toLocaleString()}`;
 
@@ -166,7 +171,7 @@ export default async function AccountManagersPage({ searchParams }) {
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold"
                     style={{ borderColor: `color-mix(in srgb, ${MEDALS[i]} 40%, transparent)`, background: `color-mix(in srgb, ${MEDALS[i]} 12%, transparent)` }}>{r.initials}</span>
                   <span className="min-w-0 flex-1 truncate font-semibold">{r.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{r.developed.toLocaleString()} Leads · {r.appts.toLocaleString()} Appts</span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{r.developed.toLocaleString()} Leads · {r.appts.toLocaleString()} Appts · <span className="font-semibold text-foreground" data-top-units>{r.units.toLocaleString()} units</span></span>
                 </li>
               ))}
               {top.length === 0 ? <li className={cn("py-10 text-center text-sm text-muted-foreground")}>No leads or appointments {span} yet.</li> : null}

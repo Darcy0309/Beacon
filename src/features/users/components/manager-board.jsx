@@ -46,13 +46,13 @@ function keepOpen(id) {
 
 /**
  * Employee Performance (Sean, Nov 2026, the layout he liked): each account manager in a row: region, hours worked,
- * leads developed, leads called, appointments set, projects not worked in 7 days, and a performance bar (their leads
- * and appointments against the top performer's); narrowed by region, found by name. A number opens the list it
+ * leads developed, leads called, appointments set, projects not worked in 7 days, and a performance bar (their units,
+ * 1 a lead developed and 2 an appointment set, against the top performer's; Sean, Dec 2026); narrowed by region, found by name. A number opens the list it
  * counts; a name, that manager's card: the days (changed there too), every figure (each opening its list), their
  * activity a day at a time, and their dashboard, Pay & Hours and Call Log.
  *
  *   metrics  [{ key, label, color, hint, now?, hours? }]
- *   rows     [{ id, name, initials, region, active, perf, [metric key]: n, staleProjects, series }]
+ *   rows     [{ id, name, initials, region, active, units, perf, [metric key]: n, staleProjects, series }]
  *   params, view, today   the address and the days, for the card's date controls; openId: the card open (`m`)
  */
 export default function ManagerBoard({ metrics, rows, periodLabel, days, params, view, today, openId }) {
@@ -94,7 +94,7 @@ export default function ManagerBoard({ metrics, rows, periodLabel, days, params,
               <th className="px-5 py-2.5 text-foreground">Employee</th>
               <th className="px-3 py-2.5">Region</th>
               {COLUMNS.map(([k, label]) => <th key={k} className="px-3 py-2.5" title={byKey[k].hint}>{label}</th>)}
-              <th className="px-3 py-2.5 text-foreground" title="Their leads developed and appointments set, against the top performer's">Performance</th>
+              <th className="px-3 py-2.5 text-foreground" title="Units: 1 for each lead developed, 2 for each appointment set, against the top performer's (100%)">Performance</th>
               <th className="w-10" />
             </tr>
           </thead>
@@ -128,7 +128,8 @@ export default function ManagerBoard({ metrics, rows, periodLabel, days, params,
                     );
                   })}
                   <td className="px-3 py-2">
-                    <span className="flex items-center gap-3" data-manager-perf={r.perf}>
+                    <span className="flex items-center gap-3" data-manager-perf={r.perf} data-manager-units={r.units}
+                      title={`${r.units.toLocaleString()} unit${r.units === 1 ? "" : "s"}: ${r.developed.toLocaleString()} lead${r.developed === 1 ? "" : "s"} × 1, ${r.appts.toLocaleString()} appointment${r.appts === 1 ? "" : "s"} × 2`}>
                       <span className="h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-muted">
                         <span className="block h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${r.perf}%` }} />
                       </span>

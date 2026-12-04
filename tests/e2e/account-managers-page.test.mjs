@@ -94,6 +94,12 @@ try {
   await admin.fill("[data-manager-search]", "");
   check("each row's performance bar, 0 to 100%, the top performer's at 100%", await admin.ev(`(() => { const p = [...document.querySelectorAll('[data-manager-perf]')].map((e) => Number(e.dataset.managerPerf));
     return p.length && p.every((n) => n >= 0 && n <= 100) && (p.includes(100) || p.every((n) => n === 0)); })()`));
+  // In units (Sean, Dec 2026): 1 a lead developed, 2 an appointment set; the bar, a row's units against the most.
+  const units = await admin.ev(`[...document.querySelectorAll('[data-manager-row]')].map((r) => { const b = r.querySelector('[data-manager-perf]');
+    return { developed: Number(r.dataset.developed), appts: Number(r.dataset.appts), units: Number(b.dataset.managerUnits), perf: Number(b.dataset.managerPerf) }; })`);
+  const most = Math.max(0, ...units.map((u) => u.units));
+  check("…in units: a lead 1, an appointment 2", units.length && units.every((u) => u.units === u.developed + 2 * u.appts), JSON.stringify(units.slice(0, 5)));
+  check("…against the most units", units.every((u) => u.perf === (most ? Math.round((u.units / most) * 100) : 0)), JSON.stringify(units.slice(0, 5)));
   await admin.pointer(`[data-manager-menu="${SEAN}"]`);
   const links = await until(() => admin.ev(`(() => { const a = [...document.querySelectorAll('[role="menu"] a')].map((x) => x.getAttribute('href')); return a.length ? a : null; })()`));
   check("the row's menu: their dashboard, Pay & Hours and Call Log", Boolean(links) && links.includes(`/?view=${SEAN}`) && links.some((h) => h.startsWith(`/reports/pay?user=${SEAN}`)) && links.some((h) => h.startsWith(`/reports/calls?user=${SEAN}`)), JSON.stringify(links));
