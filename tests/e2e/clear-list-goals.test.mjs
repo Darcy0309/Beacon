@@ -9,6 +9,8 @@
  * An appointment project's goals, the total of its lead projects' ("Can you setup the system to where an appt
  * project's lead and appt goals update automatically based on the goals of the lead projects that are promoting to
  * it?"): added up as lead projects are added and changed; the appointment project's form says so and won't take them.
+ * Only the kinds its lead projects set (Dec 2026: "it won't let me change these… need to be able to change the
+ * appointment goals"): a lead project with a lead goal alone leaves the appointment goals the appointment project's own.
  *
  * Removes everything it made.
  *
@@ -35,6 +37,10 @@ const SENT = name("Sent E", { project: APPT, source: L1 });
 const goals = () => sql(`select lead_goal || '/' || appt_goal from public.projects where id = ${APPT}`);
 const gone = () => sql(`select count(*) from public.leads where project_id = ${L1} and deleted_at is not null`);
 let L2 = null;
+// An appointment project whose lead project has a lead goal and no appointment goal.
+const APPT2 = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, appt_goal) values (${lit(`${TAG} Appts Two`)}, ${company}, ${typeId("APPT")}, 1, 100) returning id`));
+const L3 = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, appt_project_id, lead_goal)
+  values (${lit(`${TAG} Lead 3`)}, ${company}, ${typeId("DBDV")}, 1, ${APPT2}, 200) returning id`));
 
 const browser = await launchBrowser();
 try {
@@ -57,6 +63,20 @@ try {
   const said = await admin.ev(`document.querySelector('[role=dialog] form')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
   check("…and says where they come from", said.includes("Added up from its lead projects") && said.includes(`${TAG} Lead 1`) && said.includes(`${TAG} Lead 2`), said.slice(0, 300));
   await admin.key("Escape");
+
+  section("Only the kinds its lead projects set");
+  await admin.go(`/projects/${APPT2}`, 6000);
+  await admin.click("[data-edit-project]");
+  const field = (sel) => admin.ev(`(() => { const i = document.querySelector('${sel}'); return i ? { value: i.value, readOnly: i.readOnly } : null; })()`);
+  const lead = await until(() => field("[data-lead-goal]"), { timeout: 8000 });
+  check("the lead goal: its lead project's, not to be typed over", lead?.value === "200" && lead.readOnly === true, JSON.stringify(lead));
+  const appt = await field("[data-appt-goal]");
+  check("the appointment goal: its own, to change", appt?.value === "100" && appt.readOnly === false && (await field("[data-appt-goal-month]"))?.readOnly === false, JSON.stringify(appt));
+  await admin.fill("[data-appt-goal]", "150");
+  await admin.click('[role=dialog] button[type=submit]');
+  check("…changed and saved", Boolean(await until(() => sql(`select appt_goal from public.projects where id = ${APPT2}`) === "150" || null, { timeout: 10000 })),
+    sql(`select appt_goal from public.projects where id = ${APPT2}`));
+  check("…the lead goal still its lead project's", sql(`select lead_goal from public.projects where id = ${APPT2}`) === "200");
 
   section("Clear list: the project kept, ready for a new list");
   await admin.go(`/projects/${L1}`, 6000);
@@ -91,7 +111,7 @@ try {
   check("…and off the deleted list", Boolean(await until(() => admin.ev(`!document.querySelector('[data-deleted="list_clears:${clears[0]}"]')`))));
 } finally {
   browser.close();
-  const projects = [APPT, L1, L2].filter(Boolean).join(",");
+  const projects = [APPT, L1, L2, APPT2, L3].filter(Boolean).join(",");
   sql(`delete from public.list_clears where project_id in (${projects})`);
   sql(`delete from public.activity_log where entity = 'project' and entity_id in (${projects})`);
   sql(`delete from public.leads where company_name like ${lit(`${TAG}%`)}`);
