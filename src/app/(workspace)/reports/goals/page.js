@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { GoalBar } from "@/features/projects/components/project-goals";
 import { getProjectMonthCounts, getProjects } from "@/features/projects/queries";
 import { getSalesReps } from "@/features/users/queries";
-import { getLeadStats } from "@/features/stats/queries";
+import { getLeadStatsFor } from "@/features/stats/queries";
 import { getBusinessToday } from "@/lib/server/business-day";
 import { projectDays, projectGoals } from "@/lib/project-goals";
 import { shapeStats } from "@/lib/lead-stats";
@@ -43,13 +43,10 @@ export default async function GoalsReport({ searchParams }) {
   const [projects, today, reps] = await Promise.all([getProjects(), getBusinessToday(), getSalesReps()]);
   const withGoals = projects.filter((p) => !p.raw.deleted_at && (p.raw.lead_goal || p.raw.appt_goal || p.raw.lead_goal_month || p.raw.appt_goal_month)
     && (!type || p.type === type) && (!rep || String(p.salesRepId) === rep));
-  const monthCounts = await getProjectMonthCounts(withGoals.map((p) => p.id));
-  // Counted as on each project's page (lead_stats(), by client: one read for each client's projects).
-  const counted = await Promise.all([
-    ...[...new Set(withGoals.map((p) => p.clientId).filter(Boolean))].map((companyId) => getLeadStats({ companyId })),
-    ...withGoals.filter((p) => !p.clientId).map((p) => getLeadStats({ projectId: p.id })),
-  ]);
-  const byProject = Object.assign({}, ...counted.map((c) => c.byProject));
+  // Counted as on each project's page, every project in one read (Dec 2026: a read for each client, all at once,
+  // ran past the time limit and the page never showed).
+  const ids = withGoals.map((p) => p.id);
+  const [monthCounts, byProject] = await Promise.all([getProjectMonthCounts(ids), getLeadStatsFor(ids)]);
 
   const rows = withGoals
     .map((p) => {

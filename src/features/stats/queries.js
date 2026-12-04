@@ -18,6 +18,24 @@ export async function getLeadStats({ companyId = null, projectId = null }) {
   return { total, byProject };
 }
 
+/**
+ * Many projects' figures in one read (Project Goals, Dec 2026: a read for each client, all at once, ran past the
+ * time limit on a busy database): by project id, each as getLeadStats() gives a project's.
+ */
+export async function getLeadStatsFor(projectIds) {
+  const ids = [...new Set(projectIds.map(Number).filter(Boolean))];
+  if (!ids.length) return {};
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("lead_stats_projects", { p_project_ids: ids });
+  // Before its migration (20270328100000) is in: a read a project, as before.
+  if (error?.code === "PGRST202") {
+    const each = await Promise.all(ids.map((projectId) => getLeadStats({ projectId })));
+    return Object.fromEntries(ids.map((id, i) => [id, each[i].total]));
+  }
+  if (error) throw error;
+  return Object.fromEntries((data ?? []).map((r) => [r.project_id, shapeStats(r)]));
+}
+
 /** A project's names by call result, most first: [{ result, names, kind, share }]. */
 export async function getResultBreakdown(projectId) {
   const supabase = await createClient();
