@@ -2,25 +2,26 @@
 
 /**
  * Desktop notifications: the operating system's own pop-up (Windows, macOS,
- * ChromeOS, Linux) for a new notification, shown while Lighthouse is open
- * but nobody is looking at it: another window or app in front, the tab in
- * the background, the browser minimised. While someone is looking, the
- * bell's in-app pop-up is enough.
+ * ChromeOS, Linux) for a new notification, in place of the bell's in-app
+ * pop-up (Dec 2026: "change them to appear as desktop notifications
+ * instead"), whether someone is looking at Lighthouse or not. The in-app
+ * pop-up is for a browser that may not show them (not allowed, turned off,
+ * or one that can't).
  *
  * The browser asks once whether Lighthouse may show them; the person can
  * also turn them off here without changing the browser's answer.
  *
- * With several tabs open, each one hears every new notification. Only the
- * tab someone is looking at shows the in-app pop-up, and when none is in
- * front each tab's desktop pop-up carries the same tag, so the system shows
- * it once.
+ * With several tabs open, each one hears every new notification. The tab
+ * someone is looking at shows it; when none is in front each tab's desktop
+ * pop-up carries the same tag, so the system shows it once.
  *
  * With Lighthouse closed: Web Push. Turning them on also subscribes this
  * browser with its push service (save_push_subscription()), so the server
  * can push each new notification to the browser's worker (public/sw.js),
  * which shows it whether or not a tab is open. While this browser is
- * subscribed, the worker shows them all and the tabs show none of their
- * own. When the server has no push keys, the tabs' own pop-ups still work.
+ * subscribed, the worker shows those that come while nobody is looking, and
+ * the tab in front shows its own (the worker leaves them to it). When the
+ * server has no push keys, the tabs' own pop-ups still work.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -98,13 +99,15 @@ export function trackFrontTab() {
 }
 
 /**
- * Show a notification on the desktop if it may and should be: permission
- * given, not turned off, and nobody looking at Lighthouse. `onOpen` runs
- * when it is clicked, after the window comes to the front. Returns the
- * desktop notification, or null when none was shown.
+ * Show a notification on the desktop if it may and should be from this tab:
+ * permission given, not turned off, and this tab the one in front, or none
+ * is and the push worker isn't showing it. `onOpen` runs when it is clicked,
+ * after the window comes to the front. Returns the desktop notification, or
+ * null when none was shown.
  */
 export function showDesktop(n, onOpen) {
-  if (push.active || desktopPermission() !== "granted" || store.get(OFF_KEY) === "1" || anyTabInFront()) return null;
+  if (desktopPermission() !== "granted" || store.get(OFF_KEY) === "1") return null;
+  if (!inFront() && (push.active || anyTabInFront())) return null;
   try {
     const text = notificationText(n);
     const shown = new window.Notification(text.title, {
@@ -129,12 +132,18 @@ export function showDesktop(n, onOpen) {
   }
 }
 
-/** A sample, shown even while Lighthouse is in front, so someone can see them working. */
+/**
+ * Whether a new notification goes to the desktop rather than the in-app pop-up: the tab's own pop-up (`shown`), or,
+ * with nobody looking, the push worker's.
+ */
+export const onDesktop = (shown) => Boolean(shown) || (push.active && desktopAllowed() && !inFront());
+
+/** A sample, so someone can see them working. */
 export function testDesktop() {
   if (desktopPermission() !== "granted") return false;
   try {
     const shown = new window.Notification("Desktop notifications are on", {
-      body: "New notifications will show here while Lighthouse is in the background.",
+      body: "New notifications will show here, whether you're in Lighthouse or not.",
       tag: "lighthouse-test",
       icon: ICON,
       badge: ICON,

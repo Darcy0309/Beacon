@@ -4,7 +4,8 @@
  * notification (src/app/api/push/deliver).
  *
  * It shows the notification on the desktop, unless someone is looking at a
- * Lighthouse tab right now: that tab shows its own in-app pop-up. Clicking
+ * Lighthouse tab right now: that tab shows it on the desktop itself
+ * (features/notifications/desktop.js), so it isn't shown twice. Clicking
  * the desktop one brings Lighthouse to the front on that notification,
  * opening a window when none is open.
  */

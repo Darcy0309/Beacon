@@ -1,10 +1,11 @@
 /**
  * Desktop notifications, in a real browser: the system's own pop-up for a
- * new notification while nobody is looking at Lighthouse (another tab or
- * app in front), never while someone is; once however many Lighthouse tabs
- * are open; clicking it opens the notification; reading it anywhere takes
- * it down; the switch in the bell turns them on, off and tests them, and
- * says so when the browser blocks them.
+ * new notification, in place of the in-app one (Dec 2026: "change them to
+ * appear as desktop notifications instead"), whether someone is looking at
+ * Lighthouse or not; once however many Lighthouse tabs are open; clicking it
+ * opens the notification; reading it anywhere takes it down; the switch in
+ * the bell turns them on, off and tests them, and says so when the browser
+ * blocks them. Turned off, the in-app pop-up instead.
  *
  * The page's Notification is wrapped so the test can see each one the app
  * shows (the real one is still shown too).
@@ -109,11 +110,11 @@ try {
 
   section("While someone is looking at Lighthouse");
   let m = await notify();
-  check("the in-app pop-up shows", Boolean(await a.waitToast(new RegExp(m.title), 8000)));
-  check("…and no desktop pop-up", (await shown(a)).length === before, JSON.stringify(await shown(a)));
-  check("…with a close button", await a.ev(`[...document.querySelectorAll('[data-sonner-toast]')].some((t) => t.innerText.includes(${JSON.stringify(m.title)}) && t.querySelector('[data-close-button]'))`));
-  await sleep(10_000);
-  check("…still up after ten seconds, long enough to read it (Sean, Nov 2026: it went in 8)", ((await a.toasts()) ?? "").includes(m.title));
+  const inFront = await until(async () => (await shown(a)).find((x) => x.title === m.title), { timeout: 10000 });
+  check("a desktop pop-up shows (Dec 2026: not only in the browser tab)", Boolean(inFront) && (await shown(a)).length === before + 1, JSON.stringify(await shown(a)));
+  check("…tagged with the notification", inFront?.tag === `lighthouse-notification-${m.id}`, JSON.stringify(inFront));
+  await sleep(1500);
+  check("…in place of the in-app pop-up", !((await a.toasts()) ?? "").includes(m.title), await a.toasts());
 
   section("While they are in another tab or app");
   await front(elsewhere);
@@ -149,9 +150,10 @@ try {
   check("with none in front, each tab's pop-up carries the same tag, so the desktop shows it once", Boolean(both) && both[0].tag === both[1].tag, JSON.stringify(both));
   await front(b);
   m = await notify();
-  check("with one in front, it has the in-app pop-up", Boolean(await b.waitToast(new RegExp(m.title), 8000)));
+  check("with one in front, it shows the desktop pop-up", Boolean(await until(async () => (await shown(b)).some((x) => x.title === m.title), { timeout: 10000 })));
   await sleep(1500);
-  check("…and no tab shows a desktop one", !(await shown(a)).some((x) => x.title === m.title) && !(await shown(b)).some((x) => x.title === m.title));
+  check("…and the tab behind it doesn't", !(await shown(a)).some((x) => x.title === m.title));
+  check("…nor an in-app one", !((await b.toasts()) ?? "").includes(m.title) && !((await a.toasts()) ?? "").includes(m.title));
 
   section("Kept up until closed (Sean, Nov 2026)");
   await front(a);
@@ -167,15 +169,6 @@ try {
   m = await notify();
   const kept = await until(async () => (await shown(a)).find((x) => x.title === m.title) ?? (await shown(b)).find((x) => x.title === m.title), { timeout: 10000 });
   check("the desktop pop-up stays until it is closed", kept?.stays === true, JSON.stringify(kept));
-  await front(a);
-  m = await notify();
-  await a.waitToast(new RegExp(m.title), 8000);
-  await sleep(22_000);
-  check("the in-app pop-up is still up past the usual twenty seconds", ((await a.toasts()) ?? "").includes(m.title));
-  await a.ev(`[...document.querySelectorAll('[data-sonner-toast]')].find((t) => t.innerText.includes(${JSON.stringify(m.title)}))?.querySelector('[data-close-button]')?.click()`);
-  check("…until its close button takes it down", Boolean(await until(async () => !((await a.toasts()) ?? "").includes(m.title))));
-  await a.click("[data-stay-switch] button", "Let them close");
-  check("Let them close: off, and the worker told", Boolean(await until(async () => (await stayState(a)) === "off" && (await workerSays(a))?.stay === false)));
 
   section("The sound, readied by a click");
   await front(a);
@@ -198,6 +191,21 @@ try {
   m = await notify();
   await sleep(2500);
   check("…and nothing pops up on the desktop", !(await shown(a)).some((x) => x.title === m.title) && !(await shown(b)).some((x) => x.title === m.title));
+
+  section("Turned off: the in-app pop-up instead");
+  await front(a);
+  m = await notify();
+  check("it shows in Lighthouse", Boolean(await a.waitToast(new RegExp(m.title), 8000)));
+  check("…not on the desktop", !(await shown(a)).some((x) => x.title === m.title));
+  check("…with a close button", await a.ev(`[...document.querySelectorAll('[data-sonner-toast]')].some((t) => t.innerText.includes(${JSON.stringify(m.title)}) && t.querySelector('[data-close-button]'))`));
+  // Kept up until closed (Sean, Nov 2026), still on from above.
+  await sleep(22_000);
+  check("…still up past the usual twenty seconds, kept up until closed", ((await a.toasts()) ?? "").includes(m.title));
+  await a.ev(`[...document.querySelectorAll('[data-sonner-toast]')].find((t) => t.innerText.includes(${JSON.stringify(m.title)}))?.querySelector('[data-close-button]')?.click()`);
+  check("…until its close button takes it down", Boolean(await until(async () => !((await a.toasts()) ?? "").includes(m.title))));
+  await openBell(a);
+  await a.click("[data-stay-switch] button", "Let them close");
+  check("Let them close: off, and the worker told", Boolean(await until(async () => (await stayState(a)) === "off" && (await workerSays(a))?.stay === false)));
   await front(a);
   await openBell(a);
   await switchButton(a, "Turn on");

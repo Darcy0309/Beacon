@@ -4,7 +4,7 @@
  *     through pg_net), once, and only with the shared secret;
  *   - the browser's worker (public/sw.js) shows a push on the desktop when
  *     nobody is looking at Lighthouse, even with every tab closed, and not
- *     while someone is; reading it in Lighthouse takes it down; clicking
+ *     while someone is (that tab shows it itself); reading it in Lighthouse takes it down; clicking
  *     it opens the notification;
  *   - turning desktop notifications on saves this browser for the person,
  *     and turning them off or signing out forgets it.
@@ -26,12 +26,15 @@ import { signIn } from "../support/auth.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
 import { APP_URL } from "../support/env.mjs";
+import { onSameProject } from "../support/fixtures.mjs";
 
 const RUN = Date.now();
 const AGENT = Number(sql("select id from public.users where email='agent@beacon.test'"));
 const SECRET = sql("select coalesce((select decrypted_secret from vault.decrypted_secrets where name='push_deliver_secret'), '')");
 // What an interrupted run left behind would show in other tests' conversations.
 sql("delete from public.notifications where title like 'Push e2e %'");
+// A manager notifies the agents on their own projects (Oct 2026): both on one, for the test.
+const restore = onSameProject(Number(sql("select id from public.users where email='sean@beacon.test'")), AGENT, `Push e2e ${RUN}`);
 const manager = await signIn("sean@beacon.test");
 let n = 0;
 async function notify() {
@@ -161,6 +164,7 @@ try {
   check("signing out forgets it, so the next person here does not get this person's", Boolean(await until(() => saved() === "0", { timeout: 10000 })));
   check("…and signs out", Boolean(await until(async () => (await b.path()) === "/login", { timeout: 10000 })));
 } finally {
+  restore(`Push e2e ${RUN}`);
   browser.close();
   sql(`delete from public.push_subscriptions where endpoint like ${lit(`%lighthouse-test-${RUN}`)}`);
   sql(`delete from public.notifications where title like ${lit(`Push e2e ${RUN}%`)}`);

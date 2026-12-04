@@ -8,8 +8,8 @@ import { testDesktop, useDesktopNotifications } from "@/features/notifications/d
 import { cn } from "@/lib/utils";
 
 const SAYS = {
-  ask: "Get a desktop pop-up for new notifications, even when Lighthouse is in the background or closed.",
-  off: "Desktop notifications are off.",
+  ask: "Get new notifications as desktop pop-ups, whether you're in Lighthouse or not, even when it's closed.",
+  off: "Desktop notifications are off: new ones pop up inside Lighthouse instead.",
   blocked: "Your browser is blocking desktop notifications. To allow them, click the icon left of the address bar, then Notifications → Allow.",
 };
 

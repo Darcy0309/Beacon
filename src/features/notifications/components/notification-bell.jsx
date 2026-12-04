@@ -11,7 +11,7 @@ import { useRole } from "@/components/layout/role-provider";
 import { markNotificationRead, markAllNotificationsRead } from "@/features/notifications/actions";
 import { KIND_ICONS } from "@/features/notifications/kinds";
 import { isActiveChat, NOTIFICATIONS_CHANGED } from "@/features/notifications/active-chat";
-import { closePushed, offerDesktopOnce, pushSupported, showDesktop, syncPush, tabInFront, trackFrontTab } from "@/features/notifications/desktop";
+import { closePushed, offerDesktopOnce, onDesktop, pushSupported, showDesktop, syncPush, tabInFront, trackFrontTab } from "@/features/notifications/desktop";
 import { chimeOnce, primeChime } from "@/features/notifications/sound";
 import { POPUP_MS, popupsStay, syncPopupsStay } from "@/features/notifications/popups";
 import { reach } from "@/lib/reach";
@@ -117,7 +117,7 @@ export default function NotificationBell() {
     const t = setTimeout(() => offerDesktopOnce((turnOn) =>
       toast("Get notifications on your desktop?", {
         id: "offer-desktop",
-        description: "Call-back reminders and new notifications pop up even when you're in another window.",
+        description: "New notifications and call-back reminders pop up on your desktop, even when you're in another window.",
         action: { label: "Turn on", onClick: () => turnOn() },
         duration: 20000,
       })
@@ -232,11 +232,15 @@ export default function NotificationBell() {
             popups.current.set(n.id, Date.now());
             // Heard, not only seen: one tab chimes (sound.js).
             chimeOnce(n.id, n.kind, tabInFront());
-            // Nobody looking at Lighthouse: the system's own pop-up too (desktop.js).
+            // On the desktop, the system's own pop-up (desktop.js), in place of the in-app one (Dec 2026).
             const shown = showDesktop(n, () => openItem(n));
             if (shown) {
               desktop.current.set(n.id, shown);
               shown.onclose = () => desktop.current.delete(n.id);
+            }
+            if (onDesktop(shown)) {
+              popups.current.delete(n.id);
+              return;
             }
             // As it reads (a voicemail as the call missed: voicemail.js).
             const text = notificationText(n);
