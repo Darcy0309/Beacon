@@ -54,6 +54,20 @@ try {
   check("Appts projects", named(await ours("?type=APPT")) === "A2");
   check("both at once", named(await ours(`?rep=${SEAN}&type=DBDV`)) === "A1");
 
+  // Sean, Dec 2026: "Please set this to default to sales rep instead of all".
+  section("To begin with, the Sales Rep's own");
+  const seanPage = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 1600, height: 1000 });
+  const seen = async (query) => {
+    await seanPage.go(`/reports/goals${query}`, 5000);
+    return until(async () => {
+      const ids = await seanPage.ev(`[...document.querySelectorAll('[data-goal-row]')].map((r) => Number(r.dataset.goalRow))`);
+      return ids.length || /No projects to show/.test(await seanPage.text()) ? named(ids.filter((id) => [A1, A2, B1].includes(id))).split(",").sort().join() : null;
+    });
+  };
+  check("a Sales Rep: their clients' projects, with no filter chosen", await seen("") === "A1,A2", await seen(""));
+  check("…the filter saying so", /\(me\)/.test(await seanPage.ev(`document.querySelector('[data-goal-filters]')?.innerText ?? ''`)));
+  check("…All: everyone's", await seen("?rep=all") === "A1,A2,B1", await seen("?rep=all"));
+
   section("Ordered high or low");
   check("leads owed, most first", named(await ours("?sort=leads_owed")) === "A2,A1,B1", named(await ours("?sort=leads_owed")));
   check("…fewest first", named(await ours("?sort=leads_owed_low")) === "B1,A1,A2");

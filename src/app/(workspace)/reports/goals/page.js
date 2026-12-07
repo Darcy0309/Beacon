@@ -11,6 +11,7 @@ import { getProjectMonthCounts, getProjects } from "@/features/projects/queries"
 import { getSalesReps } from "@/features/users/queries";
 import { getLeadStatsFor } from "@/features/stats/queries";
 import { getBusinessToday } from "@/lib/server/business-day";
+import { getCurrentUser } from "@/lib/server/session";
 import { projectDays, projectGoals } from "@/lib/project-goals";
 import { shapeStats } from "@/lib/lead-stats";
 
@@ -38,9 +39,13 @@ export default async function GoalsReport({ searchParams }) {
   const show = SHOW.some(([k]) => k === sp?.show) ? sp.show : "open";
   // Narrowed by the client's Sales Rep and the kind of project (Oct 2026), each with All.
   const type = TYPES.some(([k]) => k === sp?.type) ? sp.type : "";
-  const rep = /^[1-9]\d{0,17}$/.test(sp?.rep ?? "") ? sp.rep : "";
   const sort = SORTS.find(([k]) => k === sp?.sort) ?? null;
-  const [projects, today, reps] = await Promise.all([getProjects(), getBusinessToday(), getSalesReps()]);
+  const [projects, today, reps, me] = await Promise.all([getProjects(), getBusinessToday(), getSalesReps(), getCurrentUser()]);
+  // The Sales Rep: as chosen ("all" for everyone's), else the one signed in when they are one (Sean, Dec 2026: "Please
+  // set this to default to sales rep instead of all"), as Appointment Updates does.
+  const repParam = sp?.rep === "all" ? "all" : reps.some((r) => String(r.id) === sp?.rep) ? sp.rep : null;
+  const chosenRep = repParam ?? (projects.some((p) => p.salesRepId === me?.id) ? String(me.id) : "all");
+  const rep = chosenRep === "all" ? "" : chosenRep;
   const withGoals = projects.filter((p) => !p.raw.deleted_at && (p.raw.lead_goal || p.raw.appt_goal || p.raw.lead_goal_month || p.raw.appt_goal_month)
     && (!type || p.type === type) && (!rep || String(p.salesRepId) === rep));
   // Counted as on each project's page, every project in one read (Dec 2026: a read for each client, all at once,
@@ -87,7 +92,8 @@ export default async function GoalsReport({ searchParams }) {
           <SectionHeader wrap label="Project Goals" icon={Goal}
             action={(
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-goal-filters>
-                <ParamSelect name="rep" label="Sales Rep" value={rep} options={reps.map((r) => ({ value: String(r.id), label: r.name }))} />
+                <ParamSelect name="rep" label="Sales Rep" value={chosenRep} placeholder={null}
+                  options={[{ value: "all", label: "All" }, ...reps.map((r) => ({ value: String(r.id), label: r.id === me?.id ? `${r.name} (me)` : r.name }))]} />
                 <ParamSelect name="type" label="Type" value={type} options={TYPES.map(([value, label]) => ({ value, label }))} />
                 <ParamSelect name="sort" label="Order" value={sort?.[0] ?? ""} placeholder="Behind pace first" options={SORTS.map(([value, label]) => ({ value, label }))} />
                 <ParamSelect name="show" label="Show" value={show} options={SHOW.map(([value, label]) => ({ value, label }))} />
