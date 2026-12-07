@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-04: 45 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 46 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -3741,6 +3741,121 @@ begin
   def := replace(def, 'new.must_change_password, new.project_scope)', 'new.must_change_password, new.project_scope, new.record_calls)');
   def := replace(def, 'old.must_change_password, old.project_scope)', 'old.must_change_password, old.project_scope, old.record_calls)');
   execute def;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270404100000_promote_on_link.sql
+-- ==============================================================================================================
+
+-- Leads loaded onto a DB dev project before it was linked to an appointment project go to it once it is (Sean, Dec
+-- 2026, a client of Mike's since 2018: an old list imported onto its 2022-2026 DB dev project, "I told it to promote
+-- leads to the new appointment project… It's saying that there's 1,173 hot leads… But they're not coming up on a
+-- pipeline anywhere… the appointment project… shows there's 0 leads").
+--
+-- An import moves a name the old system had made a lead or an appointment onto the DB dev project's appointment
+-- project, as a promotion; with none linked yet it stays on the DB dev project, its result the lead (an old, closed
+-- project kept for the Match Tool). Linking one afterwards left them there. Now:
+--
+--   promote_waiting_leads(project)  a DB dev project's names whose result made them a lead or an appointment, still
+--                                   on it, moved to its appointment project as the import would have: Lead-No
+--                                   Contact there (or the appointment result, or what the old system's appointment
+--                                   column says), developed when they were (their lead date), their appointments
+--                                   with them; then shared out among that project's appointment managers
+--   projects: appt_project_id set or changed  runs it
+--   and once now, for every linked DB dev project with names waiting (a call never leaves one behind: it promotes,
+--   or is refused while there is no appointment project)
+--
+-- Safe to run more than once.
+
+create or replace function public.promote_waiting_leads(p_project bigint)
+returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  v_appt  bigint;
+  v_ids   bigint[];
+begin
+  select p.appt_project_id into v_appt
+    from public.projects p
+   where p.id = p_project and p.deleted_at is null and public.project_type_code(p.id) = 'DBDV';
+  if v_appt is null or v_appt = p_project then
+    return 0;
+  end if;
+
+  with moved as (
+    update public.leads l
+       set stage             = 'appt',
+           project_id        = v_appt,
+           source_project_id = coalesce(l.source_project_id, l.project_id),
+           dbdv_user_id      = coalesce(l.dbdv_user_id, l.assigned_user_id),
+           assigned_user_id  = null,
+           result_id         = coalesce(public.call_result_from_text('APPT', l.call_result_appt),
+                                        case r.effect when 'appointment' then public.call_result_from_text('APPT', r.name) end,
+                                        public.call_result_from_text('APPT', 'Lead-No Contact')),
+           call_weight       = 0,
+           promoted_at       = coalesce(l.promoted_at, l.lead_date, l.created_at)
+      from public.call_results r
+     where r.id = l.result_id and r.effect in ('promote', 'appointment')
+       and l.project_id = p_project and l.stage = 'dbdev' and l.deleted_at is null
+    returning l.id
+  )
+  select coalesce(array_agg(id), '{}') into v_ids from moved;
+
+  if cardinality(v_ids) = 0 then
+    return 0;
+  end if;
+
+  -- Their result's name and whether it is still to work, as the appointment project has it.
+  update public.leads l
+     set call_result_appt = r.name,
+         resolved_at      = case when r.viable then null else coalesce(l.resolved_at, now()) end
+    from public.call_results r
+   where r.id = l.result_id and l.id = any(v_ids);
+
+  -- Their appointments with them.
+  update public.appointments a
+     set project_id = v_appt
+   where a.lead_id = any(v_ids) and a.project_id = p_project;
+
+  -- Shared out among the appointment project's managers, as an import's are.
+  perform public.distribute_names(v_appt);
+  return cardinality(v_ids);
+end $$;
+
+revoke all on function public.promote_waiting_leads(bigint) from public, anon, authenticated;
+grant execute on function public.promote_waiting_leads(bigint) to service_role;
+
+create or replace function public.tg_projects_promote_on_link()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.promote_waiting_leads(new.id);
+  return null;
+end $$;
+
+drop trigger if exists projects_promote_on_link on public.projects;
+create trigger projects_promote_on_link
+  after update of appt_project_id on public.projects
+  for each row
+  when (new.appt_project_id is not null and new.appt_project_id is distinct from old.appt_project_id)
+  execute function public.tg_projects_promote_on_link();
+
+-- Those waiting now.
+do $$
+declare
+  p record;
+  n integer;
+begin
+  for p in
+    select d.id, d.name from public.projects d
+     where d.appt_project_id is not null and d.deleted_at is null and public.project_type_code(d.id) = 'DBDV'
+       and exists (select 1 from public.leads l join public.call_results r on r.id = l.result_id
+                    where l.project_id = d.id and l.stage = 'dbdev' and l.deleted_at is null and r.effect in ('promote', 'appointment'))
+  loop
+    n := public.promote_waiting_leads(p.id);
+    raise notice 'promote on link: % lead(s) from % moved to its appointment project', n, p.name;
+  end loop;
 end $$;
 
 notify pgrst, 'reload schema';
