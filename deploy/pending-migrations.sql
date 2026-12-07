@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-04: 44 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 45 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -3700,6 +3700,46 @@ begin
   def := replace(def, '''total'',    (select count(*) from m),',
     '''total'',    (select count(*) from m),
     ''appts_set'', (select coalesce(sum(m.appts_in), 0) from m),');
+  execute def;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270403100000_user_record_calls.sql
+-- ==============================================================================================================
+
+-- Each person's calls recorded and transcribed, or not (Sean, Dec 2026: "How can we turn recordings & transcripts
+-- on/off for users? Default should be always on, but Mike and I need the ability to turn admin users on/off").
+--
+--   users.record_calls   true (default): with Settings › Call Recording's "Record every call" on, their calls are
+--                        recorded as they are answered, and transcribed; false: not recorded unless they press
+--                        Record, and never transcribed
+--
+-- Set by an administrator on the user's Edit; nobody else may change it, their own included.
+--
+-- Safe to run more than once.
+
+alter table public.users add column if not exists record_calls boolean not null default true;
+-- The users table grants its columns one by one.
+grant select, insert, update (record_calls) on public.users to authenticated;
+
+-- Only an administrator changes it (the guard on users' protected columns).
+do $$
+declare
+  def text;
+begin
+  select pg_get_functiondef('public.tg_users_guard_protected_columns'::regproc) into def;
+  if position('record_calls' in def) > 0 then
+    return;
+  end if;
+  if position('old.must_change_password, old.project_scope)' in def) = 0
+     or position('new.must_change_password, new.project_scope)' in def) = 0 then
+    raise warning 'user record calls: tg_users_guard_protected_columns() not as expected; anyone may change their own';
+    return;
+  end if;
+  def := replace(def, 'new.must_change_password, new.project_scope)', 'new.must_change_password, new.project_scope, new.record_calls)');
+  def := replace(def, 'old.must_change_password, old.project_scope)', 'old.must_change_password, old.project_scope, old.record_calls)');
   execute def;
 end $$;
 

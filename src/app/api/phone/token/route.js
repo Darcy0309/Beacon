@@ -13,7 +13,7 @@ const TTL = 600;
  * The phone's calling token, for the Twilio line in this browser: who it is
  * on Twilio, good for TTL seconds. 404 while Twilio is not set up: the phone
  * keeps the computer's calling app. `recordAll`: every call is recorded once
- * answered (Settings → Call Recording), read again with each token.
+ * answered (Settings → Call Recording), unless turned off for this person (users.record_calls), read again with each token.
  */
 export async function GET() {
   const me = await getCurrentUser();
@@ -23,7 +23,9 @@ export async function GET() {
 
   const identity = identityOf(me.id);
   const token = voiceToken({ ...config, identity, ttl: TTL });
-  const { recordAll } = await phoneSettings(createAdminClient()).catch(() => ({ recordAll: false }));
+  const settings = await phoneSettings(createAdminClient()).catch(() => ({ recordAll: false }));
+  // Not theirs when an administrator has turned it off for them (Sean, Dec 2026).
+  const recordAll = settings.recordAll && me.record_calls !== false;
   return NextResponse.json({ token, identity, ttl: TTL, recordAll }, { headers: { "cache-control": "no-store" } });
 }
 

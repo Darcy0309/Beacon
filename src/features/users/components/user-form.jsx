@@ -295,6 +295,25 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
               </div>
             ) : null}
 
+            {/* Sean, Dec 2026: each person's calls recorded and transcribed, or not; on to begin with. */}
+            {["admin", "manager", "agent"].includes(role) ? (
+              <div className="sm:col-span-2">
+                <input type="hidden" name="record_calls_shown" value="1" />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="record_calls" value="on" data-record-calls
+                    defaultChecked={user?.record_calls !== false}
+                    key={`${user?.id ?? "new"}-rc-${user?.record_calls}`}
+                    className="mt-0.5 size-4 accent-[var(--primary)]" />
+                  <span>
+                    Record and transcribe their calls
+                    <span className="block text-xs text-muted-foreground">
+                      With Record every call on (Settings › Call Recording). Unticked: their calls are recorded only when they press Record, and never transcribed.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            ) : null}
+
             {paid ? (
               <>
                 <Field label="Pay" error={fe("pay_model")} className="sm:col-span-2"

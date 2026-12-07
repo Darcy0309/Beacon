@@ -258,7 +258,9 @@ async function tellOfRecording(admin, params, query, origin) {
   // New: transcribed (Nov 2026), after Twilio has its answer.
   if (fresh) {
     after(async () => {
-      const { data: who } = await admin.from("users").select("first_name, last_name").eq("id", user).maybeSingle();
+      const { data: who } = await admin.from("users").select("*").eq("id", user).maybeSingle();
+      // Not for someone whose calls an administrator has said aren't recorded and transcribed (Sean, Dec 2026).
+      if (who?.record_calls === false) return;
       await startCallTranscript(admin, { recordingSid: sid, callerName: fullName(who) || null });
     });
   }

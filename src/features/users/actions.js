@@ -107,6 +107,13 @@ export async function saveUser(prevState, formData) {
     if (!noNotices) payload.admin_notices = s(formData, "admin_notices") === "all" ? "all" : "rep";
   }
 
+  // Their calls recorded and transcribed, or not (Sean, Dec 2026). Needs migration 20270403: until it has run on a
+  // database, the account saves without it.
+  if (["admin", "manager", "agent"].includes(payload.role) && formData.has("record_calls_shown")) {
+    const { error: noRecord } = await supabase.from("users").select("record_calls").limit(1);
+    if (!noRecord) payload.record_calls = formData.get("record_calls") === "on";
+  }
+
   // An extension rings one person (Sean, Nov 2026: the managers' line): nobody else active may have it.
   if (payload.phone_ext) {
     let others = supabase.from("users").select("first_name, last_name").eq("phone_ext", payload.phone_ext).neq("status", "disabled").is("deleted_at", null).limit(1);

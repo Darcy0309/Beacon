@@ -115,6 +115,10 @@ try {
     check("the notice itself", /<Say[^>]*>This call may be recorded\.<\/Say>/.test(await twiml("notice", { From: `+1${DIGITS}`, To: `+1${DIGITS}` })));
     const jar = cookieHeader(await sessionCookies("sean@beacon.test"));
     check("the phone is told, with its calling token", (await (await fetch(`${APP_URL}/api/phone/token`, { headers: { cookie: jar } })).json())?.recordAll === true);
+    // Turned off for one person by an administrator (Sean, Dec 2026: "Mike and I need the ability to turn admin users on/off").
+    sql(`update public.users set record_calls = false where id = ${SEAN}`);
+    check("…but not to someone it's turned off for", (await (await fetch(`${APP_URL}/api/phone/token`, { headers: { cookie: jar } })).json())?.recordAll === false);
+    sql(`update public.users set record_calls = true where id = ${SEAN}`);
     setting({ record_all: true, record_notice: false });
     check("on, without the notice: nothing said", !/step=notice/.test(await out()) && !/may be recorded/.test(await callIn()));
     setting({ record_all: false });
