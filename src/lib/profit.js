@@ -5,7 +5,8 @@
  *
  *   contract    a paid-in-advance or installment plan's whole program (Program Funding): its leads, its appointments
  *               (where the plan takes them), its fees. A monthly plan has none fixed: it is billed for what we produce.
- *   received    payments marked paid in the range
+ *   received    payments marked paid in the range, less the Signature Select they collected (counted as the subscription,
+ *               from its charges, not twice)
  *   owed        as of the range's last day: what was billed by then and is not paid, and a fixed plan's payments still
  *               to come; a payment removed (a stopped program) is owed by nobody, as the project's page has it
  *   delivered   the leads and appointments delivered in the range (not invalid), at the project's billing rates
@@ -28,7 +29,7 @@ export function planOf(f) {
   if (!f) return null;
   return readFunding({
     plan: f.plan, leads: f.leads, appts: f.appts, apptsIncluded: f.appts_included, setupFee: f.setup_fee, listFee: f.list_fee,
-    payments: f.payments, firstLeads: f.first_leads,
+    selectFee: f.select_fee, split: f.split, payments: f.payments, firstLeads: f.first_leads,
   });
 }
 
@@ -36,7 +37,7 @@ export function planOf(f) {
  * One project's figures.
  *   project    { id, name, start, loaded (the day it was put in), leadRate, apptRate, funding (project_funding row or
  *              null), hidden (its funding is another Sales Rep's to see: no money in, and so no profit, is given) }
- *   payments   its project_payments: { kind, amount, fees, due, paidDay (the business day it was marked paid), removed }
+ *   payments   its project_payments: { kind, amount, fees, select, due, paidDay (the business day it was marked paid), removed }
  *   old        the old system's work and fees counted too
  *   delivered  { leads, appts } in the range
  *   pay        { production, other, minutes, calls } in the range
@@ -48,7 +49,7 @@ export function projectProfit({ project, payments = [], delivered = { leads: 0, 
   const live = payments.filter((p) => !p.removed);
 
   const contract = fixed ? { leads: schedule.leadAmount, appts: schedule.apptAmount, fees: schedule.fees, total: schedule.total } : null;
-  const received = dollars(live.filter((p) => inRange(p.paidDay, from, to)).reduce((n, p) => n + cents(p.amount), 0));
+  const received = dollars(live.filter((p) => inRange(p.paidDay, from, to)).reduce((n, p) => n + cents(p.amount) - cents(p.select), 0));
   const billedBy = live.filter((p) => p.kind === "installment" || (p.due && p.due <= to)).reduce((n, p) => n + cents(p.amount), 0);
   const paidBy = live.filter((p) => p.paidDay && p.paidDay <= to).reduce((n, p) => n + cents(p.amount), 0);
   const owed = dollars(Math.max(0, billedBy - paidBy));

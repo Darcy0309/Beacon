@@ -12,6 +12,7 @@ export const covers = (p) => [
   p.leads ? `${p.leads.toLocaleString()} lead${p.leads === 1 ? "" : "s"}` : null,
   p.appts ? `${p.appts.toLocaleString()} appointment${p.appts === 1 ? "" : "s"}` : null,
   p.fees ? `fees ${usd(p.fees)}` : null,
+  p.select ? `Signature Select ${usd(p.select)}` : null,
 ].filter(Boolean).join(" · ") || "—";
 
 /**
@@ -25,7 +26,7 @@ export default function FundingCard({ funding, rates, today, projectId }) {
   const { plan, payments, reminders } = funding;
   const f = plan ? readFunding({
     plan: plan.plan, leads: plan.leads, appts: plan.appts, apptsIncluded: plan.appts_included, setupFee: plan.setup_fee,
-    listFee: plan.list_fee, payments: plan.payments, firstLeads: plan.first_leads, firstDue: plan.first_due, dueDay: plan.due_day,
+    listFee: plan.list_fee, selectFee: plan.select_fee, split: plan.split, payments: plan.payments, firstLeads: plan.first_leads, firstDue: plan.first_due, dueDay: plan.due_day,
     billing: plan.billing,
   }) : null;
   const stopped = plan?.stopped_at ?? null;
@@ -43,7 +44,7 @@ export default function FundingCard({ funding, rates, today, projectId }) {
         action={planName ? (
           <span className="flex items-center gap-3">
             <span className="text-xs font-semibold text-muted-foreground" data-funding-plan-name>
-              {planName}{f.plan === "installments" ? ` · ${f.payments} payments` : ""}{bills ? ` · ${bills}` : ""}
+              {planName}{f.plan === "installments" ? ` · ${f.payments} ${f.split === "even" ? "even payments" : "payments"}` : ""}{bills ? ` · ${bills}` : ""}
             </span>
             {projectId ? <StopProgram projectId={projectId} stopped={Boolean(stopped)} unpaid={unpaid} /> : null}
           </span>
@@ -60,7 +61,7 @@ export default function FundingCard({ funding, rates, today, projectId }) {
         <>
           <div className="grid grid-cols-2 gap-4 border-b border-[var(--panel-border)] p-5 sm:grid-cols-4" data-funding-totals>
             {[
-              ["Program", program ? usd(program.total) : "Monthly", program ? [f.leads ? `${f.leads.toLocaleString()} leads` : null, f.apptsIncluded && f.appts ? `${f.appts.toLocaleString()} appointments` : null].filter(Boolean).join(" · ") || "fees only" : "billed for what we produce"],
+              ["Program", program ? usd(program.total) : "Monthly", program ? [f.leads ? `${f.leads.toLocaleString()} leads` : null, f.apptsIncluded && f.appts ? `${f.appts.toLocaleString()} appointments` : null, program.select ? `+ ${usd(program.select)} Signature Select` : null].filter(Boolean).join(" · ") || "fees only" : "billed for what we produce"],
               ["Billed", usd(t.billed), `${live.length} payment${live.length === 1 ? "" : "s"}${live.length < payments.length ? ` · ${payments.length - live.length} removed` : ""}`],
               ["Paid", usd(t.paid), `${live.filter((p) => p.paidAt).length} paid`],
               ["Still owed", usd(t.owed), reminders ? "client reminders on" : "client reminders off"],

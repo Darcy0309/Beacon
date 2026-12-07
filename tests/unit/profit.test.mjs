@@ -78,4 +78,12 @@ const theirs = projectProfit({ project: { ...advance, id: 9, funding: null, hidd
 assert.equal(theirs.profitDelivered, null);
 assert.deepEqual(addUp([a, theirs]), addUp([a]));
 
+// The Signature Select collected in the first payment (Sean, Dec 2026): counted as the subscription, from its charges, not
+// as the program's money too; the contract its program alone. Still owed: all of a payment's amount.
+const withSelect = { ...advance, funding: { ...advance.funding, select_fee: 399 } };
+const sel = projectProfit({ project: withSelect, payments: [{ ...paid[0], amount: 1998, select: 399 }], from, to });
+assert.equal(sel.received, 1599, "received: the program's part");
+assert.equal(sel.contract.total, 1599, "the contract: the program alone");
+assert.equal(projectProfit({ project: withSelect, payments: [{ ...paid[0], amount: 1998, select: 399, paidDay: null }], from, to }).owed, 1998, "owed: the whole payment");
+
 console.log("profit: ok");

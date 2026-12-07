@@ -51,7 +51,7 @@ export async function getProfitData({ from, to, old = false, me }) {
       };
     }),
     payments: payments.map((x) => ({
-      projectId: x.project_id, kind: x.kind, amount: Number(x.amount), fees: Number(x.fees ?? 0), due: x.due_date, paidDay: dayOf(x.paid_at), removed: Boolean(x.removed_at),
+      projectId: x.project_id, kind: x.kind, amount: Number(x.amount), fees: Number(x.fees ?? 0), select: Number(x.select_fee ?? 0), due: x.due_date, paidDay: dayOf(x.paid_at), removed: Boolean(x.removed_at),
     })),
     pay: (figures.data?.pay ?? []).map((x) => ({
       projectId: x.project_id, userId: x.user_id, production: Number(x.production), other: Number(x.other), minutes: Number(x.minutes), calls: Number(x.calls),
@@ -65,8 +65,8 @@ export async function getProfitData({ from, to, old = false, me }) {
 /** The funding and payments the signed-in administrator sees as themselves: a Sales Rep's, their own clients'. */
 async function ownMoney(supabase) {
   const [funding, payments] = await Promise.all([
-    readAll((a, b) => supabase.from("project_funding").select("project_id, plan, leads, appts, appts_included, setup_fee, list_fee, payments, first_leads").order("project_id").range(a, b)),
-    readAll((a, b) => supabase.from("project_payments").select("id, project_id, kind, amount, fees, due_date, paid_at, removed_at").order("id").range(a, b)),
+    readAll((a, b) => supabase.from("project_funding").select("*").order("project_id").range(a, b)),
+    readAll((a, b) => supabase.from("project_payments").select("*").order("id").range(a, b)),
   ]);
   return { funding, payments };
 }

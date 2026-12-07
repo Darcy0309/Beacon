@@ -5,9 +5,18 @@
  *   monthly       billed each month for what we produced (the most common): the month's
  *                 leads and valid appointments at the project's rates; setup and list fees,
  *                 if any, with the first
- *   installments  the program's total over a number of payments: the first the first block
- *                 of leads with the setup and list fees, the rest split evenly
+ *   installments  the program's total over a number of payments, split one of two ways
+ *                 (`split`, Sean, Dec 2026: "Mike breaks up installments… several different
+ *                 ways to accommodate the monthly budget his clients have"):
+ *                   first  the first payment the first block of leads with the setup, list and
+ *                          Signature Select fees; the balance split evenly over the rest
+ *                   even   everything split into equal payments (the cents left on the last)
  *   advance       the whole program paid up front
+ *
+ * The client's Signature Select subscription can be collected in the payments (`selectFee`: "Most
+ * of the time, the list fee, setup, & signature select is paid on the 1st payment"). It is not
+ * the program's (its `total` leaves it out: the subscription is counted on its own, from its
+ * charges): each payment carries the part of it that it collects (`select`), earliest first.
  *
  * Appointments are usually billed monthly, for the valid ones the client updates, apart from
  * the leads; `apptsIncluded` puts them in the installments instead.
@@ -29,6 +38,10 @@ const PLAN_KEYS = new Set(FUNDING_PLANS.map(([k]) => k));
 export const FUNDING_BILLING = [
   ["monthly", "Once a month"],
   ["semimonthly", "1st & 15th"],
+];
+export const FUNDING_SPLITS = [
+  ["first", "Fees in the first, the rest split evenly"],
+  ["even", "Even payments"],
 ];
 export const MAX_PAYMENTS = 36;
 
@@ -66,6 +79,9 @@ export function readFunding(f = {}) {
     apptsIncluded: Boolean(f.apptsIncluded) && f.apptsIncluded !== "false",
     setupFee: cents(f.setupFee) / 100,
     listFee: cents(f.listFee) / 100,
+    // Collected in the payments: only with a fixed plan (a monthly one's subscription is charged on its own).
+    selectFee: plan === "monthly" ? 0 : cents(f.selectFee) / 100,
+    split: f.split === "even" ? "even" : "first",
     payments: plan === "advance" ? 1 : payments,
     firstLeads: f.firstLeads === "" || f.firstLeads == null ? null : count(f.firstLeads),
     firstDue,
@@ -81,7 +97,8 @@ export const billsMonthly = (f) => ({ leads: f.plan === "monthly", appts: f.plan
  * The program's total and its fixed payments.
  *   f      readFunding()'s
  *   rates  { lead, appt }: the project's billing per lead and per appointment ($)
- * → { total, leadAmount, apptAmount, fees, payments: [{ seq, due, amount, leads, appts, fees, label }] }
+ * → { total, leadAmount, apptAmount, fees, select, payments: [{ seq, due, amount, leads, appts, fees, select, label }] }
+ *   total is the program's (its leads, appointments and fees); the payments add up to total + select.
  * A monthly plan has only its fees as a fixed payment (with the first month's bill); the
  * months themselves are billed from what was produced (monthlyBill()).
  */
@@ -92,10 +109,11 @@ export function fundingSchedule(f, rates = {}) {
   const leadAmount = f.plan === "monthly" ? 0 : f.leads * lead;
   const apptAmount = f.plan !== "monthly" && f.apptsIncluded ? f.appts * appt : 0;
   const total = leadAmount + apptAmount + fees;
+  const select = f.plan === "monthly" ? 0 : cents(f.selectFee);
   const due = (i) => (f.firstDue ? (i === 0 ? f.firstDue : monthDay(f.firstDue, i, f.dueDay)) : null);
   const out = (list) => ({
-    total: total / 100, leadAmount: leadAmount / 100, apptAmount: apptAmount / 100, fees: fees / 100,
-    payments: list.map((p) => ({ ...p, amount: p.amount / 100, fees: p.fees / 100 })),
+    total: total / 100, leadAmount: leadAmount / 100, apptAmount: apptAmount / 100, fees: fees / 100, select: select / 100,
+    payments: list.map((p) => ({ ...p, amount: p.amount / 100, fees: p.fees / 100, select: (p.select ?? 0) / 100 })),
   });
 
   if (f.plan === "monthly") {
@@ -103,23 +121,43 @@ export function fundingSchedule(f, rates = {}) {
   }
   const apptsIn = f.apptsIncluded ? f.appts : 0;
   if (f.plan === "advance" || f.payments === 1) {
-    return out(total ? [{ seq: 1, due: due(0), amount: total, leads: f.leads, appts: apptsIn, fees, label: "Paid in advance" }] : []);
+    return out(total + select ? [{ seq: 1, due: due(0), amount: total + select, leads: f.leads, appts: apptsIn, fees, select, label: "Paid in advance" }] : []);
+  }
+  const n = f.payments;
+
+  if (f.split === "even") {
+    // Everything in equal payments, the cents left over on the last; the leads and appointments shared out alike, the
+    // fees on the first, the Signature Select collected by the earliest.
+    const whole = total + select;
+    const each = Math.floor(whole / n);
+    const share = (all, i) => Math.floor((all * (i + 1)) / n) - Math.floor((all * i) / n);
+    let selectLeft = select;
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const amount = i === n - 1 ? whole - each * (n - 1) : each;
+      const inThis = Math.min(selectLeft, amount);
+      selectLeft -= inThis;
+      list.push({
+        seq: i + 1, due: due(i), amount, leads: share(f.leads, i), appts: share(apptsIn, i), fees: i === 0 ? fees : 0, select: inThis,
+        label: `Payment ${i + 1} of ${n}`,
+      });
+    }
+    return out(list);
   }
 
-  // The first: the first block of leads (as asked, else an even share) with the fees.
-  const n = f.payments;
+  // The first: the first block of leads (as asked, else an even share) with the fees and the Signature Select.
   const firstLeads = Math.min(f.leads, f.firstLeads ?? Math.ceil(f.leads / n));
-  const first = firstLeads * lead + fees;
+  const first = firstLeads * lead + fees + select;
   // The rest split evenly, the cents left over on the last.
-  const rest = Math.max(0, total - first);
+  const rest = Math.max(0, total + select - first);
   const each = Math.floor(rest / (n - 1));
   const leadsLeft = f.leads - firstLeads;
   const share = (whole, i) => Math.floor((whole * (i + 1)) / (n - 1)) - Math.floor((whole * i) / (n - 1));
-  const list = [{ seq: 1, due: due(0), amount: first, leads: firstLeads, appts: 0, fees, label: `Payment 1 of ${n}` }];
+  const list = [{ seq: 1, due: due(0), amount: first, leads: firstLeads, appts: 0, fees, select, label: `Payment 1 of ${n}` }];
   for (let i = 0; i < n - 1; i++) {
     list.push({
       seq: i + 2, due: due(i + 1), amount: i === n - 2 ? rest - each * (n - 2) : each,
-      leads: share(leadsLeft, i), appts: share(apptsIn, i), fees: 0, label: `Payment ${i + 2} of ${n}`,
+      leads: share(leadsLeft, i), appts: share(apptsIn, i), fees: 0, select: 0, label: `Payment ${i + 2} of ${n}`,
     });
   }
   return out(list);

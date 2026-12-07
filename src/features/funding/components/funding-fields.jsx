@@ -5,7 +5,7 @@ import { Wallet } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Field, Select } from "@/components/ui/field";
 import DatePicker from "@/components/shared/date-picker";
-import { FUNDING_BILLING, FUNDING_PLANS, MAX_PAYMENTS, billsMonthly, fundingSchedule, readFunding, usd } from "@/lib/funding";
+import { FUNDING_BILLING, FUNDING_PLANS, FUNDING_SPLITS, MAX_PAYMENTS, billsMonthly, fundingSchedule, readFunding, usd } from "@/lib/funding";
 import { formatIso } from "@/lib/dates";
 
 /**
@@ -30,6 +30,8 @@ export default function FundingFields({ plan, rates, goals, type }) {
     apptsIncluded: Boolean(plan?.appts_included),
     setupFee: plan?.setup_fee != null && Number(plan.setup_fee) ? String(Number(plan.setup_fee)) : "",
     listFee: plan?.list_fee != null && Number(plan.list_fee) ? String(Number(plan.list_fee)) : "",
+    selectFee: plan?.select_fee != null && Number(plan.select_fee) ? String(Number(plan.select_fee)) : "",
+    split: plan?.split ?? "first",
     payments: String(plan?.payments ?? 6),
     firstLeads: plan?.first_leads != null ? String(plan.first_leads) : goals.leadsMonth ? String(goals.leadsMonth) : "",
     firstDue: plan?.first_due ?? goals.start ?? "",
@@ -80,14 +82,26 @@ export default function FundingFields({ plan, rates, goals, type }) {
         <Field label="List fee ($)">
           <Input name="funding_list_fee" type="number" inputMode="decimal" min="0" step="0.01" value={f.listFee} onChange={set("listFee")} data-funding-list-fee />
         </Field>
+        {fixed ? (
+          <Field label="Signature Select ($)" hint="Collected in the payments; leave blank when it's billed on its own" className="sm:col-span-2">
+            <Input name="funding_select_fee" type="number" inputMode="decimal" min="0" step="0.01" value={f.selectFee} onChange={set("selectFee")} data-funding-select-fee />
+          </Field>
+        ) : null}
         {f.plan === "installments" ? (
           <>
-            <Field label="Payments" hint="The first, then the rest monthly">
+            <Field label="Split" className="sm:col-span-2">
+              <Select name="funding_split" value={read.split} onChange={set("split")} data-funding-split>
+                {FUNDING_SPLITS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </Select>
+            </Field>
+            <Field label="Number of payments" hint={read.split === "even" ? "All the same amount, monthly" : "The first, then the balance split evenly, monthly"}>
               <Input name="funding_payments" type="number" inputMode="numeric" min="2" max={MAX_PAYMENTS} step="1" value={f.payments} onChange={set("payments")} data-funding-payments />
             </Field>
-            <Field label="Leads in the first payment" hint="The first block, with the setup and list fees">
-              <Input name="funding_first_leads" type="number" inputMode="numeric" min="0" step="1" value={f.firstLeads} onChange={set("firstLeads")} data-funding-first-leads />
-            </Field>
+            {read.split === "even" ? <input type="hidden" name="funding_first_leads" value={f.firstLeads} /> : (
+              <Field label="Leads in the first payment" hint="With the setup, list and Signature Select fees; 0 for the fees alone">
+                <Input name="funding_first_leads" type="number" inputMode="numeric" min="0" step="1" value={f.firstLeads} onChange={set("firstLeads")} data-funding-first-leads />
+              </Field>
+            )}
           </>
         ) : <input type="hidden" name="funding_payments" value="1" />}
         <Field label={f.plan === "monthly" ? "First bill due" : "First payment due"}>
@@ -112,16 +126,17 @@ export default function FundingFields({ plan, rates, goals, type }) {
         {fixed ? (
           <>
             <div className="flex flex-wrap gap-x-4 gap-y-1 font-semibold">
-              <span>Total {usd(s.total)}</span>
+              <span>Total {usd(s.total + s.select)}</span>
               {s.leadAmount ? <span className="font-normal text-muted-foreground">Leads {usd(s.leadAmount)}</span> : null}
               {s.apptAmount ? <span className="font-normal text-muted-foreground">Appointments {usd(s.apptAmount)}</span> : null}
               {s.fees ? <span className="font-normal text-muted-foreground">Fees {usd(s.fees)}</span> : null}
+              {s.select ? <span className="font-normal text-muted-foreground" data-funding-select-total>Signature Select {usd(s.select)}</span> : null}
             </div>
             {s.payments.length ? (
               <ol className="mt-1.5 space-y-0.5 tabular-nums" data-funding-schedule>
                 {s.payments.map((p) => (
                   <li key={p.seq} className="flex justify-between gap-3">
-                    <span>{p.label}{p.due ? ` · ${formatIso(p.due, "medium")}` : ""}{p.leads ? ` · ${p.leads.toLocaleString()} leads` : ""}{p.fees ? " + fees" : ""}</span>
+                    <span>{p.label}{p.due ? ` · ${formatIso(p.due, "medium")}` : ""}{p.leads ? ` · ${p.leads.toLocaleString()} leads` : ""}{p.fees ? " + fees" : ""}{p.select ? " + Signature Select" : ""}</span>
                     <span className="font-semibold">{usd(p.amount)}</span>
                   </li>
                 ))}

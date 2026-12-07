@@ -172,7 +172,7 @@ export default function ProjectForm({ project, options, trigger, funding = null,
       setOffice(Object.fromEntries(OFFICE.map((k) => [k, str(t[k])])));
       // How it pays and when, with this kind's half of what was bought; the fees stay where they are.
       setFundingPlan(otherHalf && t.funding
-        ? { ...t.funding, setup_fee: 0, list_fee: 0, ...(isDbdev ? { appts: 0, appts_included: false } : { leads: 0, first_leads: null }) }
+        ? { ...t.funding, setup_fee: 0, list_fee: 0, select_fee: 0, ...(isDbdev ? { appts: 0, appts_included: false } : { leads: 0, first_leads: null }) }
         : t.funding);
       setFilled((n) => n + 1);
       const from = projects.find((p) => String(p.id) === id)?.name ?? "that project";

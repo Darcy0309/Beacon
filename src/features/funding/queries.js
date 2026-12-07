@@ -7,7 +7,7 @@ import { one } from "@/lib/server/query-helpers";
 
 const payment = (r) => ({
   id: r.id, kind: r.kind, seq: r.seq, period: r.period, label: r.label, due: r.due_date, amount: Number(r.amount),
-  leads: r.leads, appts: r.appts, fees: Number(r.fees), paidAt: r.paid_at, removedAt: r.removed_at ?? null, repRemindedAt: r.rep_reminded_at, clientRemindedAt: r.client_reminded_at,
+  leads: r.leads, appts: r.appts, fees: Number(r.fees), select: Number(r.select_fee ?? 0), paidAt: r.paid_at, removedAt: r.removed_at ?? null, repRemindedAt: r.rep_reminded_at, clientRemindedAt: r.client_reminded_at,
 });
 
 /**

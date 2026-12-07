@@ -59,5 +59,29 @@ same("…removed ones (the client stopped) left out", fundingTotals([{ amount: 1
 same("once a month unless twice is chosen", [readFunding({}).billing, readFunding({ billing: "weekly" }).billing, readFunding({ billing: "semimonthly" }).billing], ["monthly", "monthly", "semimonthly"]);
 same("…said so", [billingWords("monthly"), billingWords("semimonthly")], ["on the 1st", "on the 1st & 15th"]);
 
+// --- Split two ways, Signature Select in the payments (Sean, Dec 2026) ----------
+// "Most of the time, the list fee, setup, & signature select is paid on the 1st payment and then he will split the
+// balance over a # of installments. Adding even payment option will be good too."
+// 125 leads at $15 ($1,875), setup $500, list $350, Signature Select $399: $2,725 the program, $3,124 collected.
+const sel = { plan: "installments", leads: 125, setupFee: 500, listFee: 350, selectFee: 399, payments: 4, firstLeads: 0, firstDue: "2027-01-05" };
+const fs1 = fundingSchedule(readFunding(sel), rates);
+same("fees first: the program's total leaves the subscription out", [fs1.total, fs1.select], [2725, 399]);
+same("…the first the setup, list and Signature Select", [fs1.payments[0].amount, fs1.payments[0].fees, fs1.payments[0].select, fs1.payments[0].leads], [1249, 850, 399, 0]);
+same("…the balance over the other three", fs1.payments.slice(1).map((p) => p.amount), [625, 625, 625]);
+same("…the leads in those", fs1.payments.slice(1).reduce((n, p) => n + p.leads, 0), 125);
+same("fees first is the default", readFunding({ split: "x" }).split, "first");
+const ev = fundingSchedule(readFunding({ ...sel, split: "even" }), rates);
+same("even: four equal payments of it all", ev.payments.map((p) => p.amount), [781, 781, 781, 781]);
+same("…the Signature Select collected by the first, the fees on it", [ev.payments[0].select, ev.payments[0].fees, ev.payments[1].select], [399, 850, 0]);
+same("…the leads shared out", ev.payments.map((p) => p.leads), [31, 31, 31, 32]);
+same("…monthly from the first date", ev.payments.map((p) => p.due), ["2027-01-05", "2027-02-05", "2027-03-05", "2027-04-05"]);
+const odd = fundingSchedule(readFunding({ plan: "installments", split: "even", leads: 10, selectFee: 1000, payments: 3 }), { lead: 10.01 });
+same("even: the cents left on the last", odd.payments.map((p) => p.amount), [366.7, 366.7, 366.7]);
+same("…a subscription bigger than a payment collected over the earliest", odd.payments.map((p) => p.select), [366.7, 366.7, 266.6]);
+const odd2 = fundingSchedule(readFunding({ plan: "installments", split: "even", leads: 1, payments: 3 }), { lead: 10 });
+same("…to the cent", odd2.payments.map((p) => p.amount), [3.33, 3.33, 3.34]);
+same("paid in advance: the subscription with it", fundingSchedule(readFunding({ plan: "advance", leads: 10, selectFee: 399 }), rates).payments.map((p) => [p.amount, p.select]), [[549, 399]]);
+same("billed monthly: no subscription in the payments", [readFunding({ plan: "monthly", selectFee: 399 }).selectFee, fundingSchedule(readFunding({ plan: "monthly", setupFee: 100, selectFee: 399 }), rates).payments.map((p) => p.amount)], [0, [100]]);
+
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
 console.log("\nAll funding checks passed.");
