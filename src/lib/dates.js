@@ -70,6 +70,32 @@ export function beforeRenewal(renewal, today, days = 90) {
     if (day > today) return day;
   }
 }
+/** `iso`'s month and day in `year` (Feb 29 the 28th in a year without one). */
+function onYear(iso, year) {
+  const month = Number(iso.slice(5, 7));
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}-${iso.slice(5, 7)}-${String(Math.min(Number(iso.slice(8, 10)), last)).padStart(2, "0")}`;
+}
+
+/**
+ * An X-date as an imported list should have it (Sean, Dec 2026: "If I loaded a list in March 2027, all months after
+ * the month I loaded would stay 2027 and Jan, Feb, Mar would change to 2028"): its month and day, in `today`'s year
+ * when its month is after today's, else the next. The year an old list wrote doesn't count. Not a date: as given.
+ */
+export function upcomingXdate(iso, today) {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso ?? "")) || !fromIso(String(iso).slice(0, 10))) return iso;
+  const year = Number(today.slice(0, 4));
+  return onYear(String(iso), Number(iso.slice(5, 7)) > Number(today.slice(5, 7)) ? year : year + 1);
+}
+
+/** A renewal's next coming (its month and day, today or after), whatever year it was written with. */
+export function nextRenewal(iso, today) {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso ?? ""))) return null;
+  const year = Number(today.slice(0, 4));
+  const thisYear = onYear(String(iso), year);
+  return thisYear >= today ? thisYear : onYear(String(iso), year + 1);
+}
+
 /** 0 for Sunday to 6 for Saturday. */
 export const weekdayOf = (iso) => fromIso(iso).getUTCDay();
 /** Whole days from a to b (negative when b is earlier). */

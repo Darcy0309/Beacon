@@ -12,6 +12,7 @@ import path from "node:path";
 import { check, finish, section } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
+import { todayIn, upcomingXdate } from "../../src/lib/dates.js";
 
 const TAG = `RT-TEST ${Date.now()}`;
 const type = (c) => `(select id from public.project_types where code = '${c}')`;
@@ -29,8 +30,11 @@ const LEAD = Number(sql(`insert into public.leads (company_name, project_id, pho
     3.5, '86-1234567', '31', '$85,000', true, '3', '38') returning id`));
 // Carriers off the Insurance Companies list, as an import keeps only those.
 const [CARRIER_A, CARRIER_B] = sql(`select name from public.agencies order by id limit 2`).split("\n");
+// Renewal dates as an import leaves them (their next coming after this month), so they come back the same.
+const TODAY = todayIn(sql("select public.business_tz()"));
+const [X1, X2] = [upcomingXdate("2027-03-01", TODAY), upcomingXdate("2027-06-15", TODAY)];
 sql(`insert into public.insurance_details (lead_id, ultimate_xdate, wc_xdate, wc_carrier, personal_lines_xdate, personal_lines_carrier, agency_name)
-  values (${LEAD}, '2027-03-01', '2027-03-01', ${lit(CARRIER_A)}, '2027-06-15', ${lit(CARRIER_B)}, 'Desert Agency')`);
+  values (${LEAD}, ${lit(X1)}, ${lit(X1)}, ${lit(CARRIER_A)}, ${lit(X2)}, ${lit(CARRIER_B)}, 'Desert Agency')`);
 const FIELDS = `contact_phone, contact2_name, contact2_title, contact2_phone, contact2_mobile, contact2_email, description, employees,
   employees_full_time, employees_part_time, subcontractors_pct, autos, drivers, xmod, sales_volume, annual_payroll, auto_types, travel_radius,
   dot_number, cargo, location, location_ownership, building_age, building_stories, building_acres, ein, years_in_business,

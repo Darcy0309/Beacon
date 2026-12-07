@@ -90,6 +90,21 @@ try {
   const added = await until(() => adminPage.ev(`document.querySelector('[data-lead-added]')?.textContent ?? null`), { timeout: 10000 });
   check("the day and the year", added === "May 13, 2025", added);
 
+  // Sean, Dec 2026: "only counting the upcoming based on month and only showing month is fine": an X-date from 2018 a
+  // week out by its month and day.
+  section("The renewal: its next coming, by month and day");
+  const weekOut = sql("select to_char((now() at time zone public.business_tz())::date + 7, 'YYYY-MM-DD')");
+  const old = `2018${weekOut.slice(4)}`;
+  const hadIns = sql(`select count(*) from public.insurance_details where lead_id = ${lead}`) !== "0";
+  if (hadIns) sql(`update public.insurance_details set ultimate_xdate = ${lit(old)} where lead_id = ${lead}`);
+  else sql(`insert into public.insurance_details (lead_id, ultimate_xdate) values (${lead}, ${lit(old)})`);
+  await adminPage.go(`/leads/${lead}`, 5000);
+  const days = await until(() => adminPage.ev(`document.querySelector('[data-renewal-days]')?.textContent ?? null`), { timeout: 10000 });
+  check("7 days to renewal, not thousands past", days === "7d to renewal", days);
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const renewal = await adminPage.ev(`document.querySelector('[data-lead-renewal]')?.textContent ?? null`);
+  check("…the renewal its month and day, no year", renewal === `${MON[Number(weekOut.slice(5, 7)) - 1]} ${Number(weekOut.slice(8, 10))}`, renewal);
+
   section("The Business tab");
   await sean.go(`/leads/${lead}`, 5000);
   await sean.click("[data-edit-business]");

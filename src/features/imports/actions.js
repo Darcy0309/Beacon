@@ -14,6 +14,7 @@ import { schemas } from "@/lib/validate";
 import { sicCode, sicMatcher } from "@/lib/sic";
 import { POLICY_LINES, carrierMatcher } from "@/lib/coverage";
 import { fillPlaces } from "@/lib/server/zip-places";
+import { todayIn, upcomingXdate } from "@/lib/dates";
 
 // A DB Dev result that makes a name a lead or an appointment (it goes on to the appointment project).
 const LEAD_EFFECTS = new Set(["promote", "appointment", "confirm", "reschedule", "appointment_invalid"]);
@@ -381,6 +382,17 @@ export async function importLeadsCsv(prevState, formData) {
   // The business's clock, for an invalid appointment's date and time.
   const businessTz = (await supabase.rpc("business_tz")).data || "America/Phoenix";
   const childInserts = [];
+
+  // Renewal dates moved to their next coming (Sean, Dec 2026: "If I was to load an old list today, it would make all
+  // renewal years 2027 on the lead records… If i loaded a list in March 2027, all months after the month I loaded would
+  // stay 2027 and Jan, Feb, Mar would change to 2028"): an old list's years mean nothing, its month and day do.
+  const today = todayIn(businessTz);
+  for (const row of parsed) {
+    if (!row.insurance) continue;
+    for (const column of Object.keys(row.insurance)) {
+      if (column.endsWith("_xdate") && row.insurance[column]) row.insurance[column] = upcomingXdate(row.insurance[column], today);
+    }
+  }
 
   // Why rows could not go in, and how many each: said with the result, not only in the server's log.
   const failures = new Map();

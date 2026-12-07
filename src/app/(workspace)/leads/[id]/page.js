@@ -43,8 +43,8 @@ import { getLead, getLeadActivity } from "@/features/leads/queries";
 import { getCallResults, getLatestAppointment, getNextOnList, getOpenAppointment, getWorkProject } from "@/features/work/queries";
 import { getCurrentUser } from "@/lib/server/session";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
-import { addMonths, daysBetween, monthGrid, monthStart, todayIn } from "@/lib/dates";
-import { apptWhen, fullName, mediumDate, shortDate, telHref } from "@/lib/format";
+import { addMonths, daysBetween, monthGrid, monthStart, nextRenewal, todayIn } from "@/lib/dates";
+import { apptWhen, fullName, mediumDate, monthDayName, shortDate, telHref } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { autosLine, employeesLine, locationsLine, subcontractorsLine, xmodText, yesNo } from "@/lib/business";
 import { getCargoTypes } from "@/features/cargo/queries";
@@ -345,8 +345,10 @@ export default async function LeadSheet({ params, searchParams }) {
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
   const renewalHint = soonest ? `${soonest.label} renews ${shortDate(soonest.date)}` : null;
 
-  // Whole days from the business's today: the server's clock runs on UTC.
-  const daysOut = r.renewal ? daysBetween(today, String(r.renewal).slice(0, 10)) : null;
+  // Whole days from the business's today (the server's clock runs on UTC) to the renewal's next coming: only its month
+  // and day count (Sean, Dec 2026: "only counting the upcoming based on month and only showing month is fine").
+  const upcoming = r.renewal ? nextRenewal(String(r.renewal).slice(0, 10), today) : null;
+  const daysOut = upcoming ? daysBetween(today, upcoming) : null;
   // Back where it was opened from: a call list, else the list (with its filters) that passed itself as ?from=.
   const back = listId
     ? { href: `/work/${listId}`, label: "Back to call list" }
@@ -532,14 +534,14 @@ export default async function LeadSheet({ params, searchParams }) {
                 {r.result ? <ToneBadge tone={r.result.viable ? "cyan" : "slate"}>{r.result.name}</ToneBadge> : null}
                 {staff && callBackOn ? <span data-call-back-on={callBackOn}><ToneBadge tone="amber">Call back {shortDate(callBackOn)}</ToneBadge></span> : null}
                 {admin && daysOut !== null ? (
-                  <span
+                  <span data-renewal-days={daysOut}
                     className="rounded-full border px-2.5 py-0.5 text-[0.62rem] font-bold uppercase tracking-[0.12em]"
                     style={{
                       borderColor: `color-mix(in srgb, ${daysOut <= 30 ? "var(--neon-rose)" : "var(--neon-amber)"} 45%, transparent)`,
                       color: daysOut <= 30 ? "var(--neon-rose)" : "var(--neon-amber)",
                     }}
                   >
-                    {daysOut < 0 ? `${Math.abs(daysOut)}d past renewal` : `${daysOut}d to renewal`}
+                    {daysOut === 0 ? "Renews today" : `${daysOut}d to renewal`}
                   </span>
                 ) : null}
               </div>
@@ -554,7 +556,7 @@ export default async function LeadSheet({ params, searchParams }) {
                 <>
                   <Fact label="Stage">{STAGE[r.stage]}</Fact>
                   <Fact label="Calls this stage"><span className="tabular-nums">{r.call_weight}</span></Fact>
-                  <Fact label="Renewal"><span className="font-semibold tabular-nums text-primary">{r.renewal ? mediumDate(r.renewal) : null}</span></Fact>
+                  <Fact label="Renewal"><span className="font-semibold tabular-nums text-primary" data-lead-renewal>{upcoming ? monthDayName(upcoming) : null}</span></Fact>
                   {r.source && r.source.id !== r.project?.id ? <Fact label="Came from">{r.source.name}</Fact> : null}
                   <Fact label="Lead ID"><span className="tabular-nums">#{lead.id}</span></Fact>
                   {/* With its year (Sean, Dec 2026: "This shows the date/year the lead was developed"), on the business's clock. */}

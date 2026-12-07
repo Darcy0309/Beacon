@@ -19,6 +19,7 @@ import path from "node:path";
 import { check, finish, section, until } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
+import { todayIn, upcomingXdate } from "../../src/lib/dates.js";
 
 const TAG = `IMP-E2E ${Date.now()}`;
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Co`)}) returning id`));
@@ -313,17 +314,26 @@ try {
   section("Carriers against the Insurance Companies list (Nov 2026)");
   // Sean: "if whatever is in the old system's carrier fields isn't a similar match to the master list, it just imports blank".
   sql(`insert into public.agencies (name) values ('Quillfeather Casualty')`);
+  // Renewal dates with their years: an X-date in this month, from an old year (the 10th, every month has one).
+  const TODAY = todayIn(sql("select public.business_tz()"));
+  const OLD_XDATE = `${TODAY.slice(5, 7)}/10/2018`;
   const carrierFile = path.join(path.dirname(file), "carriers.csv");
-  writeFileSync(carrierFile, ["Company,Phone,PKG Carrier,WC Carrier,WC XDate",
-    `"${TAG} Carrier A",602-555-0301,Quilfeather Casualty Ins Co,unsure,7/1/2026`,
-    `"${TAG} Carrier B",602-555-0302,QUILLFEATHER CASUALTY,will provide,`].join("\n"));
+  writeFileSync(carrierFile, ["Company,Phone,PKG Carrier,WC Carrier,WC XDate,Auto XDate",
+    `"${TAG} Carrier A",602-555-0301,Quilfeather Casualty Ins Co,unsure,7/1/2019,${OLD_XDATE}`,
+    `"${TAG} Carrier B",602-555-0302,QUILLFEATHER CASUALTY,will provide,,`].join("\n"));
   await chooseFile(admin, carrierFile);
   await admin.click("button[type=submit]", "Import leads");
   await admin.waitToast(/Imported 2 of 2/, 15000);
   const carriersOf = (name) => sql(`select coalesce(i.pkg_carrier, '') || '|' || coalesce(i.wc_carrier, '') || '|' || coalesce(i.wc_xdate::text, '')
     from public.insurance_details i join public.leads l on l.id = i.lead_id where l.company_name = ${lit(`${TAG} ${name}`)}`);
   check("a similar match comes in as the list spells it; the rest blank (the X-date kept)",
-    carriersOf("Carrier A") === "Quillfeather Casualty||2026-07-01" && carriersOf("Carrier B") === "Quillfeather Casualty||", `${carriersOf("Carrier A")} / ${carriersOf("Carrier B")}`);
+    carriersOf("Carrier A") === `Quillfeather Casualty||${upcomingXdate("2019-07-01", TODAY)}` && carriersOf("Carrier B") === "Quillfeather Casualty||", `${carriersOf("Carrier A")} / ${carriersOf("Carrier B")}`);
+  // Sean, Dec 2026: "If I was to load an old list today, it would make all renewal years 2027… If i loaded a list in March
+  // 2027, all months after the month I loaded would stay 2027 and Jan, Feb, Mar would change to 2028."
+  const autoOf = sql(`select i.auto_xdate::text from public.insurance_details i join public.leads l on l.id = i.lead_id where l.company_name = ${lit(`${TAG} Carrier A`)}`);
+  const wantAuto = `${Number(TODAY.slice(0, 4)) + 1}${TODAY.slice(4, 7)}-${OLD_XDATE.slice(3, 5)}`;
+  check("an old list's renewal years moved on: this month's goes to next year, a later month's to this", autoOf === wantAuto
+    && carriersOf("Carrier A").endsWith(Number("07") > Number(TODAY.slice(5, 7)) ? `${TODAY.slice(0, 4)}-07-01` : `${Number(TODAY.slice(0, 4)) + 1}-07-01`), `${autoOf} / ${carriersOf("Carrier A")}`);
   check("…and the import says which were left blank",
     Boolean(await until(async () => /2 carrier entries weren't a match[\s\S]*unsure[\s\S]*will provide|2 carrier entries weren't a match[\s\S]*will provide[\s\S]*unsure/i.test((await admin.toasts()) ?? ""), { timeout: 8000 })), await admin.toasts());
 

@@ -2,7 +2,7 @@
 /** Unit tests for the calendar's date helpers: arithmetic, the month grid, formatting, and reading typed dates. */
 import {
   addDays, addMonths, beforeRenewal, clampIso, daysBetween, formatIso, formatRange, fromIso, isIsoDate, makeIso,
-  monthEnd, monthGrid, parseTypedDate, relativeDay, todayIn, todayIso, weekdayOf,
+  monthEnd, monthGrid, nextRenewal, parseTypedDate, relativeDay, todayIn, todayIso, upcomingXdate, weekdayOf,
 } from "../../src/lib/dates.js";
 
 let failures = 0;
@@ -87,6 +87,21 @@ is("a renewal long ago, moved on to the next", beforeRenewal("2019-06-30", "2026
 is("…a day before today is not after today", beforeRenewal("2027-01-27", "2026-10-29"), "2027-10-29");
 is("no renewal on file: a year from today", beforeRenewal(null, "2026-10-29"), "2027-10-29");
 is("a timestamp reads as its day", beforeRenewal("2027-03-01T00:00:00", "2026-10-29"), "2026-12-01");
+
+// --- An imported list's renewal dates (Sean, Dec 2026) ----------------------------------------------------------------
+// "If I was to load an old list today, it would make all renewal years 2027… If i loaded a list in March 2027, all months
+// after the month I loaded would stay 2027 and Jan, Feb, Mar would change to 2028."
+is("loaded in December 2026: a June renewal from 2019 is 2027's", upcomingXdate("2019-06-30", "2026-12-07"), "2027-06-30");
+is("…a December one too, though later this month", upcomingXdate("2018-12-20", "2026-12-07"), "2027-12-20");
+is("loaded in March 2027: April on stays 2027", upcomingXdate("2025-04-01", "2027-03-20"), "2027-04-01");
+is("…January to March go to 2028", [upcomingXdate("2025-01-15", "2027-03-20"), upcomingXdate("2025-03-31", "2027-03-20")].join(), "2028-01-15,2028-03-31");
+is("…a year already ahead set to the same rule", upcomingXdate("2030-09-01", "2027-03-20"), "2027-09-01");
+is("Feb 29 in a year without one: the 28th", upcomingXdate("2020-02-29", "2026-12-07"), "2027-02-28");
+is("not a date: as given", upcomingXdate("soon", "2026-12-07"), "soon");
+is("the next renewal: this year's when still to come", nextRenewal("2018-12-20", "2026-12-07"), "2026-12-20");
+is("…today's is today", nextRenewal("2018-12-07", "2026-12-07"), "2026-12-07");
+is("…else next year's", nextRenewal("2025-03-01", "2026-12-07"), "2027-03-01");
+is("…none without a date", nextRenewal(null, "2026-12-07"), null);
 
 console.log(failures ? `\n${failures} test(s) failed.\n` : "\nAll date tests passed.\n");
 process.exit(failures ? 1 : 0);

@@ -168,6 +168,9 @@ export const clientSlug = (name) =>
   String(name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 /** 2027-03-15 -> "Mar 15, 2027" (renewals, where the year matters) */
+/** "Mar 15": a "YYYY-MM-DD" day's month and day, no year (a renewal, which comes each year). */
+export const monthDayName = (iso) => (iso ? `${MONTHS[Number(String(iso).slice(5, 7)) - 1]} ${Number(String(iso).slice(8, 10))}` : "—");
+
 export const mediumDate = (v) => {
   if (!v) return "—";
   const d = new Date(v);
