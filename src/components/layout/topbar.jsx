@@ -3,12 +3,13 @@ import ThemeToggle from "@/components/layout/theme-toggle";
 import TopbarFrame from "@/components/layout/topbar-frame";
 import GlobalSearch from "@/features/search/components/global-search";
 import NotificationBell from "@/features/notifications/components/notification-bell";
+import PhoneButton from "@/features/phone/components/phone-button";
 import { ScreenName } from "@/components/layout/screen-trail";
 
 /**
  * The top of every page (client, Nov 2026): what the page shows on the left (`sub`, with `tag` over it,
  * the dashboard's "Signature Marketing · Lighthouse Platform"), its title in the middle on a tab that
- * hangs below the bar, and search, the theme and notifications on the right; `aside` beside what the page
+ * hangs below the bar, and search, the phone (staff), the theme and notifications on the right; `aside` beside what the page
  * shows (the lead sheet's Weather button). Its shape: topbar-frame.jsx. `name` what the page's back links elsewhere
  * call it ("Back to …"): its title unless given (a client's page, the client's name).
  */
@@ -39,6 +40,7 @@ export default function Topbar({ title, sub, tag, aside = null, name = null }) {
             <span className="size-1.5 rounded-full bg-emerald-400 animate-lighthouse-pulse" />
             Live
           </span>
+          <PhoneButton />
           <ThemeToggle />
           <NotificationBell />
         </>
