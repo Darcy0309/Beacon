@@ -73,6 +73,8 @@ export async function exploreLeads(criteria, { page = 1, perPage = PAGE_SIZE } =
   const byIndustry = await sicLabelled(supabase, bySicGroup(data?.by_industry), "code");
   return {
     total: data?.total ?? 0,
+    // The appointments set in the days asked, when that is what is asked (Dec 2026).
+    apptsSet: Number(data?.appts_set ?? 0),
     rows: (data?.rows ?? []).map((r) => ({
       ...r,
       co: r.company_name || "—",

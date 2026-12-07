@@ -58,6 +58,21 @@ try {
   const url = await until(() => admin.ev(`location.search.includes('when=set') ? location.search : null`), { timeout: 10000 });
   check("Appt set chosen: the days kept, appointments set in them", /from=2026-11-01/.test(url ?? "") && /to=2026-11-30/.test(url ?? ""), url);
 
+  // Sean, Dec 2026: "can it tell us the # of leads and/or appts for that period somewhere on the screen".
+  section("The count for the days, on the screen");
+  const tile = async (qs) => {
+    await names(qs);
+    return admin.ev(`(() => { const v = document.querySelector('[data-tile-value]'); const t = v?.closest('[data-panel]'); return t ? t.innerText.replace(/\\s+/g, ' ') : null; })()`);
+  };
+  check("developed in November: Leads Developed, 1, the days under it",
+    /Leads Developed/i.test(await tile(`projects=${DBDV}&from=2026-11-01&to=2026-11-30`) ?? "") && /\b1\b/.test(await tile(`projects=${DBDV}&from=2026-11-01&to=2026-11-30`)) && /11\/1\/2026 – 11\/30\/2026/.test(await tile(`projects=${DBDV}&from=2026-11-01&to=2026-11-30`)));
+  // A second appointment for the same lead in November (the first rescheduled as a new one).
+  sql(`insert into public.appointments (lead_id, project_id, appt_date, appt_time, appt_create_date) values (${NOV}, ${APPT}, '2026-11-20', '1:00 PM', '2026-11-15 15:00+00')`);
+  const set = await tile(`projects=${APPT}&from=2026-11-01&to=2026-11-30&when=set`);
+  check("set in November: Appointments Set, both of them, on its 1 lead", /Appointments Set/i.test(set ?? "") && /\b2\b/.test(set) && /on 1 lead\b/.test(set), set);
+  const plain = await tile(`projects=${APPT}`);
+  check("no days asked: Matching Leads, as before", /Matching Leads/i.test(plain ?? ""), plain);
+
   section("Exported as asked");
   const csv = await admin.ev(`fetch('/api/explore/export?projects=${DBDV}&from=2026-11-01&to=2026-11-30').then((r) => r.text())`);
   check("the November lead, not last year's", csv.includes(`${TAG} November`) && !csv.includes(`${TAG} Last Year`), csv.slice(0, 200));

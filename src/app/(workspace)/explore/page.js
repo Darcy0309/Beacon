@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { exploreLeads, getExploreOptions } from "@/features/explore/queries";
 import { readListParams, pageInfo } from "@/lib/paging";
-import { readCriteria, criteriaToParams, describe, isEmpty, EXPORT_LIMIT } from "@/features/explore/criteria";
+import { readCriteria, criteriaToParams, datesLabel, describe, isEmpty, EXPORT_LIMIT } from "@/features/explore/criteria";
 import { getCurrentUser } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
@@ -76,13 +76,22 @@ export default async function ExplorePage({ searchParams }) {
     shownPage = 1;
   }
 
-  const { total, rows, byClient, byState, byMonth, byIndustry, byResult, clientsTouched, viable } = result;
+  const { total, apptsSet, rows, byClient, byState, byMonth, byIndustry, byResult, clientsTouched, viable } = result;
   const summary = describe(criteria, options);
   const exportHref = `/api/explore/export?${criteriaToParams(criteria).toString()}`;
 
+  // Asked by the days (Sean, Dec 2026: "can it tell us the # of leads and/or appts for that period somewhere on the
+  // screen so we don't have to add them up on the export?"): the leads developed in them, or the appointments set in
+  // them (a lead may have more than one), and the days, in the first tile.
+  const dated = Boolean(criteria.from || criteria.to);
+  const days = dated ? datesLabel(criteria).replace(/^(developed|appointment set) /, "") : "";
+  const first = !dated
+    ? { label: "Matching Leads", value: total.toLocaleString(), note: isEmpty(criteria) ? "every lead promoted to appts" : "match these criteria" }
+    : criteria.when === "set"
+      ? { label: "Appointments Set", value: apptsSet.toLocaleString(), note: `${days} · on ${total.toLocaleString()} lead${total === 1 ? "" : "s"}` }
+      : { label: "Leads Developed", value: total.toLocaleString(), note: days };
   const tiles = [
-    { label: "Matching Leads", value: total.toLocaleString(), note: isEmpty(criteria) ? "every lead promoted to appts" : "match these criteria",
-      icon: Database, accent: "var(--neon-cyan)", series: byMonth.map((m) => Number(m.count)) },
+    { ...first, icon: Database, accent: "var(--neon-cyan)", series: byMonth.map((m) => Number(m.count)) },
     { label: "Client Accounts", value: String(clientsTouched), note: "hold these leads",
       icon: Users, accent: "var(--neon-emerald)", series: byClient.map((c) => Number(c.count)) },
     // Still to call for an appointment: a call result that leaves the lead viable.
