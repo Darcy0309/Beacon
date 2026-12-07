@@ -53,6 +53,24 @@ try {
   await sleep(400);
   check("…and back in their place at the top", (await admin.ev(`document.querySelector('[data-updates-table]').closest('[data-table-scroll]').querySelector('thead').style.transform`)) === "");
 
+  // Sean, Dec 2026, on the clients' list (a project's Appointment Updates, and the client's own Appointments): "lock
+  // the header row so we can scroll through a full list of appts to see what the header is".
+  section("The client's list on a project: its header row stays");
+  await admin.go(`/projects/${P}?aa=all`, 5000);
+  await until(() => admin.ev(`document.querySelectorAll('[data-client-appt]').length === ${N}`), { timeout: 15000 });
+  const list = (js) => admin.ev(`(() => { const box = document.querySelector('[data-client-appointments]'); const head = box.querySelector('[data-client-appts-head]');
+    const bar = document.querySelector('[data-topbar-frame]').getBoundingClientRect().bottom; ${js} })()`);
+  const own = await list(`return { scrolls: box.scrollHeight > box.clientHeight + 10, tall: Math.round(box.clientHeight) };`);
+  check("the list in its own scroll", own.scrolls, JSON.stringify(own));
+  await list(`box.scrollTop = 600; return null;`);
+  await sleep(300);
+  const inner = await list(`return Math.round(head.getBoundingClientRect().top - box.getBoundingClientRect().top);`);
+  check("…scrolled down it, the header row still at its top", Math.abs(inner) <= 1, `${inner}`);
+  await list(`window.scrollBy(0, box.getBoundingClientRect().top - bar + 150); return null;`);
+  await sleep(400);
+  const paged = await list(`const b = box.getBoundingClientRect(), h = head.getBoundingClientRect(); return { up: b.top < bar, at: Math.round(h.top - bar), inBox: h.bottom <= b.bottom + 1 };`);
+  check("…the page taking it up past the top bar, the header row just under the bar", paged.up ? Math.abs(paged.at) <= 1 && paged.inBox : true, JSON.stringify(paged));
+
   section("Projects: the same, and Contract Value in whole dollars");
   await admin.go(`/projects?client=${encodeURIComponent(`${TAG} Strong Tower`)}`, 5000);
   const tile = await until(() => admin.ev(`[...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim() === 'Contract Value')?.closest('[class*=card], section, div')?.parentElement?.innerText ?? null`));

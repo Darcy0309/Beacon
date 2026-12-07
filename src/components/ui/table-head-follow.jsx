@@ -7,9 +7,10 @@ import { useEffect, useRef } from "react";
  * header row on the table so it doesn't go away scrolling down… it's easy to forget what each column represents"). The
  * table scrolls in its own box, its headings pinned to that box's top (table.jsx); but a box lower on the page went up
  * past the top bar as the page scrolled, its headings with it. They follow it down now, just under the top bar, as far as
- * the box's last row. Placed in the table's box; draws nothing.
+ * the box's last row. Placed in the table's box; draws nothing. `head`: where the header row is in the box, for a list
+ * laid out without a <table> (the clients' Appointment Updates).
  */
-export default function TableHeadFollow() {
+export default function TableHeadFollow({ head: selector = ":scope > table > thead" }) {
   const ref = useRef(null);
   useEffect(() => {
     const box = ref.current?.parentElement;
@@ -17,7 +18,7 @@ export default function TableHeadFollow() {
     let frame = 0;
     const place = () => {
       frame = 0;
-      const head = box.querySelector(":scope > table > thead");
+      const head = box.querySelector(selector);
       if (!head) return;
       const bar = document.querySelector("[data-topbar-frame]");
       const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
@@ -35,6 +36,6 @@ export default function TableHeadFollow() {
       window.removeEventListener("resize", soon);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [selector]);
   return <span ref={ref} hidden data-table-head-follow />;
 }

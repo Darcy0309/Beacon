@@ -6,6 +6,7 @@ import UpdateStatus from "@/features/appointments/components/update-status";
 import { dueLine, money, statusColor } from "@/lib/appointment-updates";
 import { formatIso } from "@/lib/dates";
 import { leadHref } from "@/lib/back-link";
+import TableHeadFollow from "@/components/ui/table-head-follow";
 
 const COLS = ["Company", "Project", "Agent", "Developed", "Appointment", "Status", "X-Date", "Manager", "Update Status", ""];
 const GRID = "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_4.5rem_7.5rem_7rem_4.5rem_minmax(0,0.9fr)_minmax(0,1.25fr)_9rem]";
@@ -28,8 +29,12 @@ const developed = (iso, tz) => (iso ? new Intl.DateTimeFormat("en-US", { timeZon
 export default function ClientAppointments({ rows, carriers, today, timeZone, openId = null, back }) {
   const [opened, setOpened] = useState(openId);
   return (
-    <div data-client-appointments>
-      <div className={`hidden gap-x-3 border-b border-[var(--panel-border)] px-5 py-2 text-[0.6rem] font-bold uppercase tracking-[0.12em] text-muted-foreground lg:grid ${GRID}`}>
+    // In its own scroll, no taller than the screen, its header row pinned, as a table's is (Sean, Dec 2026: "lock the
+    // header row so we can scroll through a full list of appts to see what the header is"); and when the page takes
+    // the list up past the top bar, the header follows it down (table-head-follow.jsx). A box of its own sets --table-max.
+    <div className="relative w-full md:max-h-[var(--table-max,calc(100svh-5rem))] md:overflow-y-auto print:max-h-none print:overflow-visible" data-client-appointments data-table-scroll>
+      <div data-client-appts-head
+        className={`relative z-10 hidden gap-x-3 border-b border-[var(--panel-border)] bg-card px-5 py-2 text-[0.6rem] font-bold uppercase tracking-[0.12em] text-muted-foreground lg:sticky lg:top-0 lg:grid print:static print:transform-none ${GRID}`}>
         {COLS.map((c, i) => <span key={i}>{c}</span>)}
       </div>
       {rows.map((a) => {
@@ -74,6 +79,7 @@ export default function ClientAppointments({ rows, carriers, today, timeZone, op
           </div>
         );
       })}
+      <TableHeadFollow head=":scope > [data-client-appts-head]" />
     </div>
   );
 }
