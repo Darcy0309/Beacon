@@ -10,7 +10,9 @@ export async function getSelectReport(from, to, companyId = null) {
   const supabase = await createClient();
   const [charges, terms] = await Promise.all([
     supabase.rpc("select_charges", { p_from: from, p_to: to, p_company: companyId }),
-    supabase.from("select_terms").select("id, company_id, plan, amount, starts_on, ends_on, company:companies(name)").order("starts_on", { ascending: false }),
+    // Only clients still here (Sean, Dec 2026: a deleted client's term showed as a dash): one deleted isn't readable,
+    // so the inner join leaves its terms out.
+    supabase.from("select_terms").select("id, company_id, plan, amount, starts_on, ends_on, company:companies!inner(name)").order("starts_on", { ascending: false }),
   ]);
   if (charges.error) throw charges.error;
   if (terms.error) throw terms.error;

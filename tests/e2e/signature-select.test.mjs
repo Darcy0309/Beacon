@@ -128,6 +128,17 @@ try {
   check("…whose term ends in the next 30 days", Boolean(await admin.ev(`document.querySelector('[data-select-ending]')?.innerText.includes(${lit(`${TAG} Annual Ins`).replace(/^'|'$/g, '"')})`)));
   await admin.go(`/reports/select?from=${addDays(today, -10)}&to=${today}&client=${ANNUAL}`, 6000);
   check("…a time with no charge for that client: none", (await until(() => admin.ev(`document.querySelector('[data-select-charges]')?.innerText ?? null`)))?.includes("Nothing charged in this time."));
+  // Sean, Dec 2026: a deleted client's $450 stayed on, its name a dash.
+  sql(`update public.companies set deleted_at = now() where id = ${ENDED}`);
+  await admin.go(`/reports/select?from=${addDays(today, -400)}&to=${today}`, 6000);
+  const gone = await until(async () => {
+    const r = await admin.ev(`({ rows: [...document.querySelectorAll('[data-select-client]')].map((tr) => [tr.dataset.selectClient, tr.querySelector('td')?.textContent.trim()]),
+      charges: document.querySelector('[data-select-charges]')?.innerText ?? '' })`);
+    return r?.rows.some(([id]) => Number(id) === MONTHLY) ? r : null;
+  }, { timeout: 15000 });
+  check("a client deleted: off the report, no dash in its place", !gone.rows.some(([id, name]) => Number(id) === ENDED || name === "—"), JSON.stringify(gone.rows));
+  check("…nor its charges", !gone.charges.includes(`${TAG} Ended Ins`));
+  sql(`update public.companies set deleted_at = null where id = ${ENDED}`);
   const mikeReport = await mike.go(`/reports/select`, 5000).then(() => mike.ev(`!!document.querySelector('[data-select-report]')`));
   check("the report is the administrators' only", mikeReport === false);
 } finally {

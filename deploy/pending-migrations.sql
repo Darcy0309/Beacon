@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-04: 41 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 42 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -3556,6 +3556,35 @@ begin
       execute replace(def, 'v_link, ''appt_created'')', 'v_link, ''appt_created'', null, null, r.company_id)');
     end if;
   end if;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270331100000_select_deleted_clients.sql
+-- ==============================================================================================================
+
+-- A deleted client off the Signature Select report (Sean, Dec 2026: a row with a dash for its name, $450, above
+-- Elliott Insurance; "There's a deleted client for Elliott Ins in the deleted records section that has to be it").
+-- select_charges() counted every client's terms, deleted ones too; it now leaves out a client that has been deleted,
+-- as the renewal reminders already do. Put back from Deleted records, its charges count again.
+--
+-- Safe to run more than once.
+
+do $$
+declare
+  def text;
+begin
+  select pg_get_functiondef('public.select_charges'::regproc) into def;
+  if position('c.id = t.company_id and c.deleted_at is null' in def) > 0 then
+    return;
+  end if;
+  if position('join public.companies c on c.id = t.company_id' in def) = 0 then
+    raise warning 'select deleted clients: select_charges() not as expected; a deleted client''s charges still count';
+    return;
+  end if;
+  execute replace(def, 'join public.companies c on c.id = t.company_id',
+                       'join public.companies c on c.id = t.company_id and c.deleted_at is null');
 end $$;
 
 notify pgrst, 'reload schema';
