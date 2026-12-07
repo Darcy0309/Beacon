@@ -27,7 +27,12 @@ const typeId = (code) => sql(`select id from public.project_types where code=${l
 const mailSetting = sql("select value::text from public.app_settings where key = 'mail'");
 sql(`update public.app_settings set value = value || '{"from": "alerts@signaturemktg.net"}'::jsonb where key = 'mail'`);
 
-const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Capital Insurance`)}) returning id`));
+// The client's Sales Rep (Sean, Dec 2026: "replies to lead or appt emails from clients need to come back to the sale rep
+// that client is assigned to"). An address mail could reach, as a reserved one is never a reply-to; only ever a header
+// in the catcher here.
+const REP_MAIL = `salesrep.${RUN}@lighthouse-reply.net`;
+const REP = Number(sql(`insert into public.users (first_name, last_name, email, role, status) values ('Rep', ${lit(TAG)}, ${lit(REP_MAIL)}, 'manager', 'active') returning id`));
+const company = Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} Capital Insurance`)}, ${REP}) returning id`));
 const APPT = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Appointments`)}, ${company}, ${typeId("APPT")}, 1) returning id`));
 const DBDV = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, appt_project_id, email, contact_name)
   values (${lit(`${TAG} Churches`)}, ${company}, ${typeId("DBDV")}, 1, ${APPT}, ${lit(`${SHEET_TO}, _${LINK_TO}`)}, 'Jacob Termini') returning id`));
@@ -61,6 +66,7 @@ try {
   check("the sheet is emailed to the project's delivery address", Boolean(await until(() => sent(SHEET_TO).length === 1, { timeout: 15000 })), JSON.stringify(mail.messages.map((m) => m.to)));
   const full = sent(SHEET_TO)[0];
   check("…as the old system named it: “Lead - <company>”", full?.headers.subject === `Lead - ${TAG} Calvary Baptist Church`, full?.headers.subject);
+  check("…a reply goes to the client's Sales Rep", (full?.headers["reply-to"] ?? "").includes(REP_MAIL), full?.headers["reply-to"]);
   const body = full ? plain(full) : "";
   check("…the full lead sheet, as HTML and as text", /multipart\/alternative/.test(full?.headers["content-type"] ?? "") && body.includes("Jacob Termini") && body.includes("IPA_AZ-Churches") && body.includes("310-829-2481"),
     full?.headers["content-type"]);
@@ -154,6 +160,8 @@ try {
   }
   sql(`delete from public.projects where id in (${DBDV}, ${APPT})`);
   sql(`delete from public.companies where id = ${company}`);
+  sql(`delete from public.notifications where user_id = ${REP}`);
+  sql(`delete from public.users where id = ${REP}`);
 }
 
 finish("delivery");

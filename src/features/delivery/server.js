@@ -80,7 +80,7 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
   const projectId = call?.project_id ?? lead.project_id;
   const [{ data: project }, { data: appt }, { data: tz }, { data: sic }, { data: docs }, campaign] = await Promise.all([
     projectId
-      ? admin.from("projects").select("id, name, email, delivery_link_only, contact_name, appt_project_id, company:companies(name)").eq("id", projectId).maybeSingle()
+      ? admin.from("projects").select("id, name, email, delivery_link_only, contact_name, appt_project_id, company:companies(name, sales_rep:users!companies_sales_rep_id_fkey(first_name, last_name, email))").eq("id", projectId).maybeSingle()
       : Promise.resolve({ data: null }),
     apptQuery,
     admin.rpc("business_tz"),
@@ -254,7 +254,12 @@ export async function deliverLead({ leadId, callRecordId = null, sentBy = null, 
 
     const from = setting("mail").from;
     const sender = { name: setting("organization").name || "Customer Service", address: from };
-    const replyTo = rep?.email && !isReservedAddress(rep.email) ? { name: fullName(rep), address: rep.email } : undefined;
+    // A client's reply comes back to their Sales Rep (Sean, Dec 2026: "replies to lead or appt emails from clients need
+    // to come back to the sale rep that client is assigned to"); without one, to whoever set it up, as before. Never to
+    // the From address, which takes no mail.
+    const salesRep = one(one(project?.company)?.sales_rep);
+    const replier = [salesRep, rep].find((u) => u?.email && !isReservedAddress(u.email));
+    const replyTo = replier ? { name: fullName(replier), address: replier.email } : undefined;
     const full = renderLeadSheet(sheet);
     const token = sheetToken(leadId);
     const link = token ? renderLeadLink(sheet, `${origin}/sheet/${token}`, LINK_DAYS) : null;

@@ -33,6 +33,7 @@ const businessBack = (n) => sql(`select d::date from generate_series('${nudgeDay
   where extract(isodow from d) < 6 and public.business_days_after(d::date, ${n}) = '${nudgeDay}'::date order by d desc limit 1`);
 const startMonth = sql(`select (date_trunc('month', '${today}'::date) - interval '3 months')::date`);
 
+let REP = null;
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Insurance`)}) returning id`));
 const P1 = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, start_date)
   values (${lit(`${TAG} Churches`)}, ${company}, ${typeId("APPT")}, 1, '${startMonth}'::date + 4) returning id`));
@@ -202,9 +203,15 @@ try {
   check("…queued to email: the client's people and the project's agent", sql(`select count(*) from public.email_outbox where kind = 'appointment_nudge' and link = '/appointments?update=${A3}'`) === "2");
   sql(`select public.nudge_appointment_updates(('${nudgeDay}'::date + time '11:00') at time zone public.business_tz())`);
   check("…once only", sql(`select count(*) from public.email_outbox where kind = 'appointment_nudge' and link = '/appointments?update=${A3}'`) === "2");
+  // A client's reply comes back to their Sales Rep (Sean, Dec 2026: replies to alerts@ came back as errors). An address
+  // mail could reach, as a reserved one is never a reply-to; only ever a header in the catcher here.
+  const repMail = `salesrep.${Date.now()}@lighthouse-reply.net`;
+  REP = Number(sql(`insert into public.users (first_name, last_name, email, role, status) values ('Rep', ${lit(TAG)}, ${lit(repMail)}, 'manager', 'active') returning id`));
+  sql(`update public.companies set sales_rep_id = ${REP} where id = ${company}`);
   const res = await fetch(`${APP_URL}/api/appointments/nudge`, { method: "POST", headers: { "content-type": "application/json", "x-push-secret": SECRET }, body: "{}" }).then((r) => r.json());
   const email = await until(() => mail.messages.find((m) => m.to.some((t) => t.includes("client@beacon.test")) && linkTo(m)) ?? null, { timeout: 10000 });
   check("…and emailed, with a link to update it", Boolean(email) && linkTo(email), JSON.stringify(res));
+  check("…a reply going to the client's Sales Rep", (email?.headers["reply-to"] ?? "").includes(repMail), email?.headers["reply-to"]);
   check("…and to the project's agent (its Project Info)", Boolean(await until(() => mail.messages.find((m) => m.to.some((t) => t.includes(AGENT_EMAIL)) && linkTo(m)) ?? null, { timeout: 10000 })));
   check("…a reminder's link opens its update", await (async () => {
     await client.go(`/appointments?update=${A3}&project=${P2}`, 5000);
@@ -213,6 +220,11 @@ try {
 } finally {
   browser.close();
   await mail.close?.();
+  if (REP) {
+    sql(`update public.companies set sales_rep_id = null where id = ${company}`);
+    sql(`delete from public.notifications where user_id = ${REP}`);
+    sql(`delete from public.users where id = ${REP}`);
+  }
   const like = lit(`${TAG}%`);
   sql(`update public.users set company_id = ${clientCompany} where id = ${CLIENT}`);
   sql(`delete from public.notifications where body like ${lit(`%${TAG}%`)}`);
