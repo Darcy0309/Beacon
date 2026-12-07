@@ -24,13 +24,28 @@ export const FIELDS = [
   // Where each lead stands now: its call result (the old system's statuses no longer say).
   { key: "results", label: "Call result", options: "results" },
   { key: "clients", label: "Client", options: "clients" },
-  { key: "projects", label: "Project", options: "projects" },
+  { key: "projects", label: "Project", options: "projects", hint: "A DB dev project: the leads it developed" },
   { key: "groups", label: "Agency group", options: "groups", hint: "The carrier group a client belongs to" },
   { key: "carriers", label: "Current carrier", options: "carriers" },
   { key: "reps", label: "Assigned rep", options: "reps" },
 ];
 
 const LIST_KEYS = FIELDS.map((f) => f.key);
+
+/** The days asked about in the URL (Dec 2026): their ends, and what is dated: "developed" (the lead) or "set" (an appointment). */
+export const DATE_KEYS = ["from", "to", "when"];
+
+/** "2026-01-31" as "1/31/2026". */
+const usDay = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}/${iso.slice(0, 4)}`;
+
+/** The days asked about in words ("developed 1/1/2025 – 12/31/2025"), or "" for none. */
+export function datesLabel(criteria) {
+  const { from, to } = criteria;
+  if (!from && !to) return "";
+  const what = criteria.when === "set" ? "appointment set" : "developed";
+  if (from && to) return `${what} ${usDay(from)} – ${usDay(to)}`;
+  return from ? `${what} from ${usDay(from)}` : `${what} through ${usDay(to)}`;
+}
 
 /** The employees range's keys in the URL: its ends, and "1" to exclude it. */
 export const EMPLOYEE_KEYS = ["emp_min", "emp_max", "emp_not"];
@@ -84,6 +99,16 @@ export function readCriteria(sp) {
   if (max !== null) criteria.emp_max = String(max);
   if ((min !== null || max !== null) && sp?.emp_not === "1") criteria.emp_not = "1";
 
+  // Developed, or an appointment set, in these days (Sean, Dec 2026: "run by date range to show us how many leads or
+  // appts were developed during that time"). Either end may be open.
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) && !Number.isNaN(Date.parse(String(v))) ? String(v) : "");
+  let from = day(sp?.from);
+  let to = day(sp?.to);
+  if (from && to && from > to) [from, to] = [to, from];
+  if (from) criteria.from = from;
+  if (to) criteria.to = to;
+  if ((from || to) && sp?.when === "set") criteria.when = "set";
+
   const q = String(sp?.q ?? "").trim().slice(0, 100);
   if (q) criteria.q = q;
   return criteria;
@@ -119,6 +144,8 @@ export function describe(criteria, options) {
   if (criteria.zips?.length) parts.push(`ZIP: ${criteria.zips.join(", ")}`);
   const employees = employeesRange(criteria);
   if (employees) parts.push(`${criteria.emp_not ? "not employees" : "employees"}: ${employees}`);
+  const dates = datesLabel(criteria);
+  if (dates) parts.push(dates);
   if (criteria.q) parts.push(`matching “${criteria.q}”`);
   return parts.join(" · ");
 }

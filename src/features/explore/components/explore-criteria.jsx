@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { Check, ChevronDown, X, Loader2, SlidersHorizontal } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { EMPLOYEE_KEYS, FIELDS, MONTHS, employeesRange } from "@/features/explore/criteria";
+import DateRangePicker from "@/components/shared/date-range-picker";
+import { DATE_KEYS, EMPLOYEE_KEYS, FIELDS, MONTHS, datesLabel, employeesRange } from "@/features/explore/criteria";
 import { employeeCount } from "@/lib/call-list-filter";
 import { cn } from "@/lib/utils";
 import { useReportPending } from "@/components/layout/navigation-progress";
@@ -47,7 +48,18 @@ export default function ExploreCriteria({ options, criteria }) {
       p.delete("zips");
       p.delete("q");
       for (const k of EMPLOYEE_KEYS) p.delete(k);
+      for (const k of DATE_KEYS) p.delete(k);
     });
+
+  // The days asked about, and whether the lead's development or an appointment's setting is dated (Dec 2026).
+  const setDates = ({ from, to, when }) =>
+    apply((p) => {
+      for (const k of DATE_KEYS) p.delete(k);
+      if (from) p.set("from", from);
+      if (to) p.set("to", to);
+      if ((from || to) && when === "set") p.set("when", "set");
+    });
+  const dates = datesLabel(criteria);
 
   const employees = employeesRange(criteria);
   // What the page would leave out or turn round is said as it is typed (Oct 2026), not dropped without a word.
@@ -72,7 +84,7 @@ export default function ExploreCriteria({ options, criteria }) {
     });
   };
 
-  const active = FIELDS.reduce((n, f) => n + (criteria[f.key]?.length ?? 0), 0) + (criteria.zips?.length ?? 0) + (employees ? 1 : 0);
+  const active = FIELDS.reduce((n, f) => n + (criteria[f.key]?.length ?? 0), 0) + (criteria.zips?.length ?? 0) + (employees ? 1 : 0) + (dates ? 1 : 0);
 
   const sourceFor = (field) => (field.options === "months" ? MONTHS : options[field.options] ?? []);
 
@@ -92,6 +104,7 @@ export default function ExploreCriteria({ options, criteria }) {
         ))}
         <ZipInput value={(criteria.zips ?? []).join(", ")} onCommit={setZips} />
         <EmployeesInput min={criteria.emp_min ?? ""} max={criteria.emp_max ?? ""} exclude={criteria.emp_not === "1"} onCommit={setEmployees} />
+        <DatesInput from={criteria.from ?? ""} to={criteria.to ?? ""} when={criteria.when ?? "developed"} onCommit={setDates} />
 
         <div className="ml-auto flex items-center gap-3">
           {isPending ? <Loader2 className="size-4 animate-spin text-primary" aria-label="Running" /> : null}
@@ -124,6 +137,11 @@ export default function ExploreCriteria({ options, criteria }) {
               <span className="text-muted-foreground">ZIP:</span> {zip}
             </Chip>
           ))}
+          {dates ? (
+            <Chip onRemove={() => setDates({})}>
+              <span className="text-muted-foreground">{criteria.when === "set" ? "Appointment set" : "Developed"}:</span> {dates.replace(/^(developed|appointment set) /, "")}
+            </Chip>
+          ) : null}
           {employees ? (
             <Chip onRemove={() => setEmployees({})}>
               <span className="text-muted-foreground">{criteria.emp_not ? "Not employees" : "Employees"}:</span> {employees}
@@ -330,5 +348,35 @@ function EmployeesInput({ min, max, exclude, onCommit }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * When (Sean, Dec 2026: "a date range… how many leads or appts were developed during that time"): the leads developed
+ * in these days, or those with an appointment set in them. Either end may be left open.
+ */
+function DatesInput({ from, to, when, onCommit }) {
+  const submit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    onCommit({ from: String(f.get("from") ?? ""), to: String(f.get("to") ?? ""), when });
+  };
+  return (
+    <form onSubmit={submit} data-explore-dates>
+      <span className="eyebrow mb-1 flex items-center gap-2">
+        Dates
+        <span className="inline-flex rounded-md border border-[var(--panel-border)] p-px text-[0.58rem] font-semibold normal-case tracking-normal" role="group" aria-label="Dates: what is dated">
+          {[["developed", "Developed"], ["set", "Appt set"]].map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={when === value} data-dates-when={value}
+              onClick={() => (value !== when ? onCommit({ from, to, when: value }) : null)}
+              className={cn("cursor-pointer rounded px-1.5 leading-4 transition-colors",
+                when === value ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground")}>
+              {label}
+            </button>
+          ))}
+        </span>
+      </span>
+      <DateRangePicker key={`${from}|${to}`} defaultFrom={from || undefined} defaultTo={to || undefined} maxDays={366 * 12} active={Boolean(from || to)} className="h-8" />
+    </form>
   );
 }
