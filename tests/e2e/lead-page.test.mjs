@@ -83,6 +83,13 @@ try {
   await adminPage.click(`[data-cargo-type=${JSON.stringify(`${TAG} Livestock`)}] button`);
   check("…and takes one off", Boolean(await until(() => sql(`select count(*) from public.cargo_types where name = ${lit(`${TAG} Livestock`)}`) === "0")));
 
+  // Sean, Dec 2026: "Can you change the Added On date to show year too? This shows the date/year the lead was developed."
+  section("Added on, with its year");
+  sql(`update public.leads set lead_date = '2025-05-13 15:00+00' where id = ${lead}`);
+  await adminPage.go(`/leads/${lead}`, 5000);
+  const added = await until(() => adminPage.ev(`document.querySelector('[data-lead-added]')?.textContent ?? null`), { timeout: 10000 });
+  check("the day and the year", added === "May 13, 2025", added);
+
   section("The Business tab");
   await sean.go(`/leads/${lead}`, 5000);
   await sean.click("[data-edit-business]");

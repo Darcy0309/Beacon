@@ -557,7 +557,8 @@ export default async function LeadSheet({ params, searchParams }) {
                   <Fact label="Renewal"><span className="font-semibold tabular-nums text-primary">{r.renewal ? mediumDate(r.renewal) : null}</span></Fact>
                   {r.source && r.source.id !== r.project?.id ? <Fact label="Came from">{r.source.name}</Fact> : null}
                   <Fact label="Lead ID"><span className="tabular-nums">#{lead.id}</span></Fact>
-                  <Fact label="Added on">{r.lead_date ? shortDate(r.lead_date) : null}</Fact>
+                  {/* With its year (Sean, Dec 2026: "This shows the date/year the lead was developed"), on the business's clock. */}
+                  <Fact label="Added on">{r.lead_date ? <span data-lead-added>{mediumDate(todayIn(tz, new Date(r.lead_date)))}</span> : null}</Fact>
                 </>
               ) : null}
             </div>
