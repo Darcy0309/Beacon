@@ -38,12 +38,18 @@ export async function lineSettings(db) {
   };
 }
 
-/** The staff member an extension rings (active, one who calls), or null: none has it, or two do. */
+/**
+ * The staff member an extension rings (active, one who calls), or null: none has it, or two do. The administrator or
+ * manager who has it first (only one may: Dec 2026, an agent's or client's extension may be the same as theirs), else
+ * the one agent who has it.
+ */
 export async function staffByExtension(db, digits) {
   const ext = extensionDigits(digits);
   if (!db || !ext) return null;
-  const { data } = await db.from("users").select("id").eq("phone_ext", ext).eq("status", "active").is("deleted_at", null).in("role", CALLS_ROLES).limit(2);
-  return data?.length === 1 ? data[0].id : null;
+  const { data } = await db.from("users").select("id, role").eq("phone_ext", ext).eq("status", "active").is("deleted_at", null).in("role", CALLS_ROLES).limit(20);
+  const lead = (data ?? []).filter((u) => u.role === "admin" || u.role === "manager");
+  const pick = lead.length ? lead : (data ?? []);
+  return pick.length === 1 ? pick[0].id : null;
 }
 
 /** Who last called a number from Lighthouse (a call back to a local caller ID rings them), or null. */

@@ -114,9 +114,10 @@ export async function saveUser(prevState, formData) {
     if (!noRecord) payload.record_calls = formData.get("record_calls") === "on";
   }
 
-  // An extension rings one person (Sean, Nov 2026: the managers' line): nobody else active may have it.
-  if (payload.phone_ext) {
-    let others = supabase.from("users").select("first_name, last_name").eq("phone_ext", payload.phone_ext).neq("status", "disabled").is("deleted_at", null).limit(1);
+  // An extension on the managers' line rings one person (Sean, Nov 2026), so no two administrators or managers may
+  // share one. Anyone else's may be the same as someone's (Sean, Dec 2026: a client given a manager's extension).
+  if (payload.phone_ext && ["admin", "manager"].includes(payload.role)) {
+    let others = supabase.from("users").select("first_name, last_name").eq("phone_ext", payload.phone_ext).in("role", ["admin", "manager"]).neq("status", "disabled").is("deleted_at", null).limit(1);
     if (id) others = others.neq("id", id);
     const { data: clash } = await others;
     if (clash?.length) {
