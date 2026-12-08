@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-04: 205 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 206 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -31820,3 +31820,24 @@ begin
   perform cron.schedule('cron-history-cleanup', '30 3 * * *',
     $job$delete from cron.job_run_details where end_time < now() - interval '7 days'$job$);
 end $$;
+
+-- ==============================================================================================================
+-- 20270409100000_leads_unused_indexes.sql
+-- ==============================================================================================================
+
+-- Fewer indexes on leads (live's Disk IO, Dec 2026). Every name written (an import, a call, names shared out among
+-- reps) writes to each of leads' indexes too; these three earn nothing for it (live's use, 25 Aug to 8 Dec 2026):
+--
+--   leads_newest         the same index as leads_lead_date_idx (lead_date desc nulls last, id desc, not deleted),
+--                        made twice (20261120 and 20270107); the search's newest-first walk uses either
+--   leads_state_idx      read 3 times
+--   leads_status_id_idx  read 9 times
+--
+-- Kept: the partial ones that look unused (leads_matched_from, leads_call_back_on) cost almost nothing to keep up,
+-- as only names they cover are written to them.
+--
+-- Safe to run more than once.
+
+drop index if exists public.leads_newest;
+drop index if exists public.leads_state_idx;
+drop index if exists public.leads_status_id_idx;

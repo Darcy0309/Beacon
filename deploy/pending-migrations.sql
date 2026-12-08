@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-04: 50 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 51 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -4125,3 +4125,24 @@ begin
   perform cron.schedule('cron-history-cleanup', '30 3 * * *',
     $job$delete from cron.job_run_details where end_time < now() - interval '7 days'$job$);
 end $$;
+
+-- ==============================================================================================================
+-- 20270409100000_leads_unused_indexes.sql
+-- ==============================================================================================================
+
+-- Fewer indexes on leads (live's Disk IO, Dec 2026). Every name written (an import, a call, names shared out among
+-- reps) writes to each of leads' indexes too; these three earn nothing for it (live's use, 25 Aug to 8 Dec 2026):
+--
+--   leads_newest         the same index as leads_lead_date_idx (lead_date desc nulls last, id desc, not deleted),
+--                        made twice (20261120 and 20270107); the search's newest-first walk uses either
+--   leads_state_idx      read 3 times
+--   leads_status_id_idx  read 9 times
+--
+-- Kept: the partial ones that look unused (leads_matched_from, leads_call_back_on) cost almost nothing to keep up,
+-- as only names they cover are written to them.
+--
+-- Safe to run more than once.
+
+drop index if exists public.leads_newest;
+drop index if exists public.leads_state_idx;
+drop index if exists public.leads_status_id_idx;
