@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-04: 53 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 54 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -4314,6 +4314,27 @@ begin
     return;
   end if;
   execute replace(def, was, now_);
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270412100000_project_delivers.sql
+-- ==============================================================================================================
+
+-- What a project's delivery emails get (Sean, Dec 2026: "Is there a way to set a project to pick what emails the client
+-- gets from QA (leads & appts or just leads or appts)? Most of Mike's clients don't like to get the lead emails and only
+-- the appointments"): leads and appointments ('both', as until now), leads only, or appointments only. Its producers
+-- each choose for themselves in Project Info (producers[].gets, in the jsonb: no column).
+--
+-- Safe to run more than once.
+
+alter table public.projects add column if not exists delivers text not null default 'both';
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'projects_delivers_check') then
+    alter table public.projects add constraint projects_delivers_check check (delivers in ('both', 'leads', 'appointments'));
+  end if;
 end $$;
 
 notify pgrst, 'reload schema';

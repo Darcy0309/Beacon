@@ -16,6 +16,7 @@ import { appointmentSpan, calendarLinks, mapLink } from "@/lib/appointment-links
 import { fileSize, fullName, sicLabel } from "@/lib/format";
 import { autosLine, employeesLine, locationsLine, subcontractorsLine, xmodText, yesNo } from "@/lib/business";
 import { infoProjectOf, producerAddresses } from "@/lib/project-info";
+import { deliveryKind, wantsDelivery } from "@/lib/delivers";
 import { textProducers } from "@/features/delivery/producer-texts";
 import { mailServer, sendMail } from "@/lib/server/mail";
 import { LINK_DAYS, sheetToken } from "@/lib/server/sheet-link";
@@ -80,7 +81,7 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
   const projectId = call?.project_id ?? lead.project_id;
   const [{ data: project }, { data: appt }, { data: tz }, { data: sic }, { data: docs }, campaign] = await Promise.all([
     projectId
-      ? admin.from("projects").select("id, name, email, delivery_link_only, contact_name, appt_project_id, company:companies(name, sales_rep:users!companies_sales_rep_id_fkey(first_name, last_name, email))").eq("id", projectId).maybeSingle()
+      ? admin.from("projects").select("id, name, email, delivery_link_only, delivers, contact_name, appt_project_id, company:companies(name, sales_rep:users!companies_sales_rep_id_fkey(first_name, last_name, email))").eq("id", projectId).maybeSingle()
       : Promise.resolve({ data: null }),
     apptQuery,
     admin.rpc("business_tz"),
@@ -209,15 +210,19 @@ export async function projectProducers(admin, project) {
  * Where a project's leads and appointments go: its delivery addresses (the
  * project form's), and the producers its Project Info ticks to get leads by
  * email (Sean, Oct 2026; a DB dev project's Project Info is the appointment
- * project's). Each address once: [{ address, linkOnly }].
+ * project's); with `kind`, only those set to get it. Each address once:
+ * [{ address, linkOnly }].
  */
-export async function deliveryAddresses(admin, project, info = undefined) {
+export async function deliveryAddresses(admin, project, info = undefined, kind = null) {
   if (!project) return [];
-  const { list } = parseDeliveryAddresses(project.email, project.delivery_link_only);
+  // Only those set to get this kind, leads or appointments (Sean, Dec 2026): the project's own addresses by its
+  // setting, each producer by theirs. Without `kind`, all of them.
+  const { list: own } = parseDeliveryAddresses(project.email, project.delivery_link_only);
+  const list = wantsDelivery(project.delivers, kind) ? own : [];
   if (info === undefined) info = await projectProducers(admin, project);
   // A producer's address as it is: no "_" marks a link for them.
   const seen = new Set(list.map((a) => a.address.toLowerCase()));
-  for (const address of producerAddresses(info?.producers)) {
+  for (const address of producerAddresses(info?.producers, kind)) {
     if (!isMailbox(address) || seen.has(address.toLowerCase())) continue;
     seen.add(address.toLowerCase());
     list.push({ address, linkOnly: Boolean(project.delivery_link_only) });
@@ -242,7 +247,9 @@ export async function deliverLead({ leadId, callRecordId = null, sentBy = null, 
     if (!loaded) return { sent: 0, failed: 0, addresses: 0 };
     const { project, rep, sheet } = loaded;
     const info = await projectProducers(admin, project);
-    const list = await deliveryAddresses(admin, project, info);
+    // A lead or an appointment: each address only if it is set to get that kind (Sean, Dec 2026).
+    const kind = deliveryKind({ effect: loaded.texting?.effect, appointmentId: loaded.appointmentId });
+    const list = await deliveryAddresses(admin, project, info, kind);
     const { data: settings } = await admin.from("app_settings").select("key, value").in("key", ["mail", "organization"]);
     const setting = (k) => settings?.find((s) => s.key === k)?.value ?? {};
     // The producers ticked for texts (Sean, Nov 2026): a text as an appointment is set, confirmed or moved. Not when sent again by hand.

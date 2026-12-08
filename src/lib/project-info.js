@@ -8,6 +8,7 @@
 
 import { textDigits } from "./texts.js";
 import { PHONE_EXTENSION } from "./format.js";
+import { delivers, wantsDelivery } from "./delivers.js";
 
 /** The states and DC, by their two letters in alphabetical order. */
 export const US_STATES = [
@@ -72,9 +73,9 @@ export const weatherLink = (zip) => {
 };
 
 /**
- * Producers as they are kept: each { first, last, email, leads, mobile, texts }, trimmed,
- * the empty rows dropped, at most five. `leads`: they get each lead and
- * appointment by email (only with an address to send to). `texts`: a text to their
+ * Producers as they are kept: each { first, last, email, leads, gets, mobile, texts }, trimmed,
+ * the empty rows dropped, at most five. `leads`: they get leads and appointments by email (only
+ * with an address to send to); `gets`: which (both, leads or appointments; lib/delivers.js). `texts`: a text to their
  * `mobile` (ten digits) as an appointment is set, confirmed or rescheduled (Sean, Nov 2026).
  */
 export function cleanProducers(list) {
@@ -83,7 +84,7 @@ export function cleanProducers(list) {
     .map((p) => {
       const email = text(p?.email, 254);
       const mobile = textDigits(p?.mobile) ?? "";
-      return { first: text(p?.first, 40), last: text(p?.last, 40), email, leads: Boolean(p?.leads && email), mobile, texts: Boolean(p?.texts && mobile) };
+      return { first: text(p?.first, 40), last: text(p?.last, 40), email, leads: Boolean(p?.leads && email), gets: delivers(p?.gets), mobile, texts: Boolean(p?.texts && mobile) };
     })
     .filter((p) => p.first || p.last || p.email || p.mobile)
     .slice(0, MAX_PRODUCERS);
@@ -96,8 +97,12 @@ export const producerTextTo = (producers) => {
     .map((p) => ({ name: producerName(p), mobile: p.mobile }));
 };
 
-/** The producers who get each lead and appointment by email: their addresses. */
-export const producerAddresses = (producers) => cleanProducers(producers).filter((p) => p.leads).map((p) => p.email);
+/**
+ * The producers who get a lead or appointment by email: their addresses. `kind` ('leads' or 'appointments'): only
+ * those set to get that kind (`gets`: both, leads or appointments; Sean, Dec 2026); without it, every one ticked.
+ */
+export const producerAddresses = (producers, kind = null) =>
+  cleanProducers(producers).filter((p) => p.leads && wantsDelivery(p.gets, kind)).map((p) => p.email);
 
 /** A producer's name: "Josh Huray", or "" for one known only by their address. */
 export const producerName = (p) => [p?.first, p?.last].filter(Boolean).join(" ");

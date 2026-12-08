@@ -3,6 +3,7 @@
 /** Projects. */
 
 import { revalidatePath } from "next/cache";
+import { delivers } from "@/lib/delivers";
 import { check, deleteRow, fail, idFrom, logActivity, n, ok, onlySubmitted, s, timedOut } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -39,6 +40,8 @@ export async function saveProject(prevState, formData) {
     email: s(formData, "email"),
     // A checkbox sends nothing when unticked; the hidden "off" before it always does.
     delivery_link_only: formData.getAll("delivery_link_only").includes("on"),
+    // Leads and appointments, or only one of them (Sean, Dec 2026).
+    delivers: delivers(s(formData, "delivers")),
     appt_texts: formData.getAll("appt_texts").includes("on"),
     // Its office: the agent (producer), phone, address and time zone.
     contact_name: s(formData, "contact_name"),
@@ -334,7 +337,7 @@ export async function projectTemplate(formData) {
   const supabase = await createClient();
   const { data: p, error } = await supabase.from("projects")
     .select(`id, name, company_id, status_id, amount_paid, start_date, end_date, lead_goal, appt_goal, lead_goal_month, appt_goal_month,
-      projected_conversion, bill_lead_rate, bill_appointment_rate, description, email, delivery_link_only, appt_texts,
+      projected_conversion, bill_lead_rate, bill_appointment_rate, description, email, delivery_link_only, delivers, appt_texts,
       contact_name, contact_title, phone, address, city, state, zip, timezone_id, type:project_types(code)`)
     .eq("id", id).is("deleted_at", null).maybeSingle();
   if (error) return fail(error);

@@ -293,6 +293,7 @@ export const schemas = {
       return bad.length ? `Not an email address: ${bad.slice(0, 3).join(", ")}` : null;
     })],
     delivery_link_only: [oneOf(["off", "on"])],
+    delivers: [oneOf(["", "both", "leads", "appointments"])],
     appt_texts: [oneOf(["off", "on"])],
     // The project's office (an agent and office of the client's, in its own state).
     contact_name: [max(80)],
@@ -325,6 +326,7 @@ export const schemas = {
       [`producer_last_${n}`, [max(40)]],
       [`producer_email_${n}`, [mailbox, max(254)]],
       [`producer_leads_${n}`, [oneOf(["", "on"])]],
+      [`producer_gets_${n}`, [oneOf(["", "both", "leads", "appointments"])]],
       [`producer_mobile_${n}`, [phone]],
       [`producer_texts_${n}`, [oneOf(["", "on"])]],
     ])),

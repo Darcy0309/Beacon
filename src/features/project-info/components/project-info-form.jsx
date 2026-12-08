@@ -18,6 +18,7 @@ import { MAX_PRODUCERS, MIN_EMPLOYEES_MAX, QUOTE_MIN_TIMES, QUOTE_TIMES, US_STAT
 import { cn } from "@/lib/utils";
 import { campaignView } from "@/lib/campaign-types";
 import { ListChecks } from "lucide-react";
+import { DELIVERS } from "@/lib/delivers";
 
 // Insurance's own names, to tell a campaign type's renamed part from one it leaves as it is.
 const BASE = campaignView(null);
@@ -26,7 +27,7 @@ const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: n
 const YN = (v) => (v === true ? "yes" : v === false ? "no" : "");
 const EMPLOYEE_SIZES = Array.from({ length: MIN_EMPLOYEES_MAX + 1 }, (_, i) => String(i));
 const ROWS = Array.from({ length: MAX_PRODUCERS }, (_, i) => i);
-const padProducers = (list) => ROWS.map((i) => ({ first: "", last: "", email: "", leads: false, mobile: "", texts: false, ...(list?.[i] ?? {}) }));
+const padProducers = (list) => ROWS.map((i) => ({ first: "", last: "", email: "", leads: false, gets: "both", mobile: "", texts: false, ...(list?.[i] ?? {}) }));
 
 /** A part of the form, boxed and titled. */
 function Group({ title, icon: Icon, hint, group, children, view }) {
@@ -191,13 +192,13 @@ export default function ProjectInfoForm({ info, carriers: carrierNames = [], act
 
       <Group view={view} title="Producers taking appointments" icon={Users} group="producers"
         hint="Up to five. Tick Leads by email for each producer who should be sent every lead and appointment, and Texts for a text to their mobile as an appointment is set, confirmed or rescheduled.">
-        <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_7.5rem] gap-2 text-[0.7rem] font-medium text-muted-foreground sm:col-span-2 sm:grid" aria-hidden>
-          <span>First name</span><span>Last name</span><span>Email</span><span>Leads by email</span>
+        <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_11.5rem] gap-2 text-[0.7rem] font-medium text-muted-foreground sm:col-span-2 sm:grid" aria-hidden>
+          <span>First name</span><span>Last name</span><span>Email</span><span>Emailed</span>
         </div>
         {producers.map((p, i) => {
           const n = i + 1;
           return (
-            <div key={n} data-producer={n} className="grid grid-cols-2 gap-2 border-t border-[var(--panel-border)] pt-2 first-of-type:border-t-0 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_7.5rem] sm:items-start sm:border-t-0 sm:pt-0">
+            <div key={n} data-producer={n} className="grid grid-cols-2 gap-2 border-t border-[var(--panel-border)] pt-2 first-of-type:border-t-0 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_11.5rem] sm:items-start sm:border-t-0 sm:pt-0">
               <Input name={`producer_first_${n}`} value={p.first} onChange={(e) => setProducer(i, "first", e.target.value)} maxLength={40}
                 placeholder="First name" aria-label={`Producer ${n}: first name`} aria-invalid={invalid(`producer_first_${n}`)} />
               <Input name={`producer_last_${n}`} value={p.last} onChange={(e) => setProducer(i, "last", e.target.value)} maxLength={40}
@@ -207,13 +208,24 @@ export default function ProjectInfoForm({ info, carriers: carrierNames = [], act
                   placeholder="Email" aria-label={`Producer ${n}: email`} aria-invalid={invalid(`producer_email_${n}`)} />
                 {fe(`producer_email_${n}`) ? <p role="alert" className="mt-1 text-[0.7rem] font-medium text-destructive">{fe(`producer_email_${n}`)}</p> : null}
               </div>
-              <label className="relative col-span-2 flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs sm:col-span-1">
-                <input type="checkbox" checked={p.leads} onChange={(e) => setProducer(i, "leads", e.target.checked)} className="size-4 accent-[var(--primary)]"
-                  aria-label={`Producer ${n}: send them leads and appointments by email`} />
-                <span className="sm:sr-only">Send them leads by email</span>
-                <span aria-hidden className="hidden sm:inline">Leads by email</span>
-              </label>
+              <div className="col-span-2 flex h-9 items-center gap-2 sm:col-span-1">
+                <label className="relative flex cursor-pointer items-center gap-2 whitespace-nowrap text-xs">
+                  <input type="checkbox" checked={p.leads} onChange={(e) => setProducer(i, "leads", e.target.checked)} className="size-4 accent-[var(--primary)]"
+                    aria-label={`Producer ${n}: send them leads and appointments by email`} />
+                  <span className={p.leads ? "sr-only" : "sm:sr-only"}>Send them leads by email</span>
+                  {p.leads ? null : <span aria-hidden className="hidden sm:inline">By email</span>}
+                </label>
+                {/* Which (Sean, Dec 2026: "some clients only want their producers to get leads and not the appts"). */}
+                {p.leads ? (
+                  <select value={p.gets ?? "both"} onChange={(e) => setProducer(i, "gets", e.target.value)} data-producer-gets
+                    aria-label={`Producer ${n}: which to email them`}
+                    className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background/60 px-1.5 text-xs">
+                    {DELIVERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                ) : null}
+              </div>
               <input type="hidden" name={`producer_leads_${n}`} value={p.leads ? "on" : ""} />
+              <input type="hidden" name={`producer_gets_${n}`} value={p.gets ?? "both"} />
               {/* Texts as an appointment is set, confirmed or rescheduled (Sean, Nov 2026). */}
               <div className="col-span-2">
                 <Input name={`producer_mobile_${n}`} type="tel" inputMode="tel" value={p.mobile} onChange={(e) => setProducer(i, "mobile", e.target.value)} maxLength={20}

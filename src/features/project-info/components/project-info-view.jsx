@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
 import { campaignView, customText } from "@/lib/campaign-types";
 import { ListChecks } from "lucide-react";
 
+// What a producer ticked for email gets (Sean, Dec 2026).
+const GETS = { both: "Gets leads and appointments by email", leads: "Gets leads by email", appointments: "Gets appointments by email" };
+
 const blank = (v) => v == null || v === "" || (Array.isArray(v) && v.length === 0);
 
 /** A part of the Project Info, titled, boxed in the darker line the lead's edit forms have (Sean, Nov 2026). */
@@ -129,7 +132,7 @@ export default function ProjectInfoView({ info, toLead = null, action = null, wi
                 {p.email ? <a href={`mailto:${p.email}`} className="block break-all text-xs text-muted-foreground hover:text-primary">{p.email}</a> : null}
               </span>
               <span className="flex flex-wrap gap-1.5">
-                {p.leads ? <ToneBadge tone="emerald" className="normal-case tracking-normal"><span data-gets-leads>Gets leads by email</span></ToneBadge> : null}
+                {p.leads ? <ToneBadge tone="emerald" className="normal-case tracking-normal"><span data-gets-leads>{GETS[p.gets] ?? GETS.both}</span></ToneBadge> : null}
                 {p.texts ? <ToneBadge tone="cyan" className="normal-case tracking-normal"><span data-gets-texts>Texts to {formatPhone(p.mobile)}</span></ToneBadge> : null}
               </span>
             </li>

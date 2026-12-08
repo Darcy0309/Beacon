@@ -115,6 +115,12 @@ try {
   // The project's own delivery address, ticked too: it is still sent one copy.
   await admin.fill('[data-dialog-content] input[name="producer_email_3"]', LEADS);
   await admin.click('[data-dialog-content] [data-producer="3"] input[type="checkbox"]');
+  // Which to email them (Sean, Dec 2026): offered once ticked; this one, leads only.
+  check("ticked: which to email them, leads and appointments to begin with", await admin.ev(`(() => {
+    const s = document.querySelector('[data-dialog-content] [data-producer="3"] [data-producer-gets]');
+    return Boolean(s) && s.value === "both" && !document.querySelector('[data-dialog-content] [data-producer="2"] [data-producer-gets]'); })()`));
+  await admin.ev(`(() => { const s = document.querySelector('[data-dialog-content] [data-producer="3"] [data-producer-gets]');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "leads"); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   await pick(admin, "top_carriers", CARRIERS[0]);
   await pick(admin, "top_carriers", CARRIERS[1]);
   await pick(admin, "avoid_carriers", CARRIERS[2]);
@@ -146,6 +152,7 @@ try {
   check("…the producers, and which get leads by email", JSON.stringify((row?.producers ?? []).map((p) => [p.first, p.last, p.email, p.leads])) === JSON.stringify([
     ["Josh", "Huray", JOSH, true], ["Amy", "Lee", AMY, false], ["", "", LEADS, true],
   ]), JSON.stringify(row?.producers));
+  check("…and what each gets", JSON.stringify((row?.producers ?? []).map((p) => p.gets ?? "both")) === JSON.stringify(["both", "both", "leads"]), JSON.stringify(row?.producers));
   check("…the answers", row?.personal_lines === true && row?.min_employees === 5 && row?.quote_time === "2-3 months" && row?.quote_min_time === "3-4 weeks"
     && row?.wc_mono === true && row?.wc_min_employees === 10 && row?.auto_mono === false && row?.auto_min_autos === null && row?.health_min_lives === 25
     && row?.agent_email === AGENT_EMAIL && row?.updated_via === "app", JSON.stringify(row));
@@ -338,6 +345,28 @@ try {
   check("the project's delivery address once, and each producer ticked for leads", JSON.stringify(to) === JSON.stringify([AMY, JOSH, LEADS].sort()), JSON.stringify(to));
   const kept = JSON.parse(sql(`select coalesce(json_agg(to_address order by to_address), '[]') from public.lead_deliveries where lead_id=${LEAD}`));
   check("…each send kept on the lead", JSON.stringify(kept) === JSON.stringify([AMY, JOSH, LEADS].sort()), JSON.stringify(kept));
+
+  section("Leads only, appointments only (Sean, Dec 2026)");
+  // The project's delivery emails: appointments only; Amy: appointments only. A lead goes to neither.
+  sql(`update public.projects set delivers = 'appointments' where id = ${DBDV}`);
+  sql(`update public.project_profiles set producers = (select jsonb_agg(case when p->>'email' = ${lit(AMY)} then p || '{"gets": "appointments"}' else p end)
+    from jsonb_array_elements(producers) p) where project_id = ${APPT}`);
+  const before2 = mail.messages.length;
+  await open(admin, `/leads/${LEAD}`);
+  await admin.click('[role=tab][data-tab="deliveries"]');
+  await sleep(300);
+  await admin.click("[data-resend-delivery]");
+  await until(() => mail.messages.length - before2 >= 2, { timeout: 20000 });
+  await sleep(2500);
+  const to2 = mail.messages.slice(before2).flatMap((m) => m.to).sort();
+  check("a lead: to Josh (both) and the leads-only producer; not Amy, nor the project's appointments-only address",
+    JSON.stringify(to2) === JSON.stringify([JOSH, LEADS].sort()), JSON.stringify(to2));
+  sql(`update public.projects set delivers = 'both' where id = ${DBDV}`);
+  await open(admin, `/projects/${DBDV}`);
+  await admin.click("[data-edit-project]");
+  const field = await until(() => admin.ev(`document.querySelector('[data-project-delivers]')?.value ?? null`), { timeout: 8000 });
+  check("the project's form: Send them, leads and appointments", field === "both", field);
+  await admin.key("Escape");
 
   section("The client keeps it up to date from their own sign-in");
   t = await open(client, "/project-info");

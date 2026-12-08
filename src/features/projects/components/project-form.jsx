@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, Select, formHelpers } from "@/components/ui/field";
+import { DELIVERS } from "@/lib/delivers";
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -358,8 +359,14 @@ export default function ProjectForm({ project, options, trigger, funding = null,
 
             {/* Where its leads go: a lead's sheet is emailed here when a call makes it a lead or an appointment. */}
             <Field label="Lead delivery emails" error={fe("email")} className="sm:col-span-2"
-              hint="Each lead and appointment's sheet is emailed here, and to the producers ticked in Project Info. Separate several with commas.">
+              hint="Each lead and appointment's sheet is emailed here (as Send them below says), and to the producers ticked in Project Info. Separate several with commas.">
               <Input name="email" maxLength={500} defaultValue={dv("email")} aria-invalid={invalid("email")} />
+            </Field>
+            {/* Which of them (Sean, Dec 2026: some clients want only the appointments); each producer picks in Project Info. */}
+            <Field label="Send them" error={fe("delivers")} className="sm:col-span-2" hint="Producers ticked in Project Info choose for themselves there.">
+              <Select name="delivers" defaultValue={dv("delivers", "both") || "both"} aria-invalid={invalid("delivers")} data-project-delivers>
+                {DELIVERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </Select>
             </Field>
             <label className="flex cursor-pointer items-start gap-2 text-sm sm:col-span-2">
               <input type="hidden" name="delivery_link_only" value="off" />
