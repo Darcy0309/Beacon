@@ -46,7 +46,8 @@ try {
   await sean.go("/work", 5000);
 
   section("Opened, with no button of its own");
-  check("no phone button floating over the page", await sean.ev(`!document.querySelector('[data-phone-button]')`));
+  // The top bar's phone button (Dec 2026) is in its place; none floats over the page.
+  check("no phone button floating over the page", await sean.ev(`[...document.querySelectorAll('[data-phone-button]')].every((b) => b.closest('header'))`));
   await sean.ev(`window.dispatchEvent(new CustomEvent('lighthouse:phone'))`);
   check("…opening the phone: keypad and number", Boolean(await until(() => sean.ev(`document.querySelectorAll('[data-phone-key]').length === 12 && !!document.querySelector('[data-phone-number]')`))));
   check("…saying how calls go today", /calling app/i.test((await text("[data-phone-line]")) ?? ""), await text("[data-phone-line]"));

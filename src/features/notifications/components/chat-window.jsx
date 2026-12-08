@@ -10,6 +10,7 @@ import NotificationThread from "@/features/notifications/components/notification
 import GroupThread from "@/features/notifications/components/group-thread";
 import { chatConversations, chatWith, createChatGroup } from "@/features/notifications/chat-actions";
 import { NOTIFICATIONS_CHANGED } from "@/features/notifications/active-chat";
+import { useLive } from "@/features/notifications/live";
 import { initialsOf } from "@/lib/format";
 import { reach } from "@/lib/reach";
 import { cn } from "@/lib/utils";
@@ -31,7 +32,10 @@ function Avatar({ name, group = false, className }) {
   );
 }
 
-const THREAD_HEIGHT = "h-[calc(min(88svh,52rem)-12rem)] min-h-40 overflow-y-auto px-1 py-4 sm:px-3";
+// The window grows with the conversation, up to min(88svh, 52rem), then the messages scroll (Dec 2026). Written out
+// whole, for Tailwind to find.
+const THREAD_HEIGHT = "min-h-48 max-h-[calc(min(88svh,52rem)-12rem)] overflow-y-auto px-1 py-4 sm:px-3";
+const GROUP_HEIGHT = "min-h-48 max-h-[calc(min(88svh,52rem)-10rem)]";
 
 /**
  * The chat window (Dec 2026): every conversation, from any page, in one large window opened from the button at the
@@ -55,17 +59,19 @@ export default function ChatWindow({ open, onOpenChange }) {
     if (r?.ok) setList(r.data);
   }, []);
 
-  // The list on opening, and kept fresh while open (new messages, ones read here).
+  // The list on opening, and kept fresh while open: when the live feed says a message came (direct or in a group) or
+  // something was read, and when something is read here (live.js; no asking every few seconds).
   useEffect(() => {
     if (!open) return undefined;
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(); }, 15000);
     window.addEventListener(NOTIFICATIONS_CHANGED, load);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener(NOTIFICATIONS_CHANGED, load);
-    };
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED, load);
   }, [open, load]);
+  useLive(["notification", "group", "read", "reconnected"], (event, p) => {
+    if (!open) return;
+    if (event === "notification" && p.kind !== "message") return;
+    load();
+  });
 
   const reset = () => { setMode("list"); setFind(""); setGroupName(""); setMembers([]); };
 
@@ -130,12 +136,13 @@ export default function ChatWindow({ open, onOpenChange }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-chat-window className="h-[min(88svh,52rem)] gap-0 overflow-hidden px-0 pt-0 sm:max-w-5xl">
+      <DialogContent data-chat-window className="max-h-[min(88svh,52rem)] gap-0 overflow-hidden px-0 pt-0 sm:max-h-[min(88svh,52rem)] sm:max-w-5xl">
         <DialogTitle className="sr-only">Chat</DialogTitle>
         <DialogDescription className="sr-only">Your conversations and group chats</DialogDescription>
-        <div className="flex min-h-0 flex-1">
+        {/* As tall as the conversation needs (the list beside it doesn't make it taller: it scrolls), from a start. */}
+        <div className="flex min-h-[min(26rem,80svh)] flex-1">
           {/* The conversations (on a phone: until one is picked). */}
-          <aside className={cn("flex min-h-0 w-full flex-col border-r border-[var(--panel-border)] sm:w-80 sm:shrink-0", picked && "hidden sm:flex")}>
+          <aside className={cn("flex min-h-0 w-full flex-col border-r border-[var(--panel-border)] sm:w-80 sm:shrink-0 sm:[contain:size]", picked && "hidden sm:flex")}>
             <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4 pr-12 sm:pr-4">
               {mode === "list" ? (
                 <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
@@ -245,7 +252,7 @@ export default function ChatWindow({ open, onOpenChange }) {
           {/* The conversation. */}
           <section className={cn("min-h-0 min-w-0 flex-1 flex-col", picked ? "flex" : "hidden sm:flex")} data-chat-pane>
             {picked?.kind === "group" ? (
-              <GroupThread key={picked.id} groupId={picked.id} people={list?.people ?? []}
+              <GroupThread key={picked.id} groupId={picked.id} people={list?.people ?? []} listClassName={GROUP_HEIGHT}
                 onBack={() => setPicked(null)}
                 onLeft={() => { setPicked(null); load(); }} />
             ) : chat ? (
@@ -257,7 +264,8 @@ export default function ChatWindow({ open, onOpenChange }) {
                   <Avatar name={chat.person.name} />
                   <span className="min-w-0 truncate text-sm font-semibold" data-chat-with>{chat.person.name}</span>
                 </header>
-                <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-2">
+                {/* The thread fills what's there, its messages taking the room. */}
+                <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-2 [&>div]:flex-1 [&_[role=log]]:flex-1">
                   <NotificationThread key={chat.person.id}
                     anchorId={chat.anchor}
                     anchorUnread={chat.anchorUnread}

@@ -11,6 +11,7 @@ import { useRole } from "@/components/layout/role-provider";
 import { markNotificationRead, markAllNotificationsRead } from "@/features/notifications/actions";
 import { KIND_ICONS } from "@/features/notifications/kinds";
 import { isActiveChat, NOTIFICATIONS_CHANGED } from "@/features/notifications/active-chat";
+import { useLive } from "@/features/notifications/live";
 import { closePushed, offerDesktopOnce, onDesktop, pushSupported, showDesktop, syncPush, tabInFront, trackFrontTab } from "@/features/notifications/desktop";
 import { chimeOnce, primeChime } from "@/features/notifications/sound";
 import { POPUP_MS, popupsStay, syncPopupsStay } from "@/features/notifications/popups";
@@ -19,10 +20,7 @@ import { cn } from "@/lib/utils";
 import { notificationText } from "@/features/notifications/voicemail";
 
 const SHOWN = 8;
-// Asked, not pushed (Dec 2026: Realtime's database change feed was the live database's heaviest load, reading every
-// change an import made): anything new every few seconds, one small query; the whole list and count less often.
-const NEW_MS = 5_000;
-const POLL_MS = 20_000;
+// Told, not asked (Dec 2026): the live feed's events (live.js, Realtime Broadcast), not a query every few seconds.
 const COLUMNS = "id, kind, sender_id, sender_name, title, body, link, read_at, created_at";
 // Hover intent: a pointer passing over the bell does not open it, and the
 // panel stays while the pointer crosses from the bell into it.
@@ -92,6 +90,13 @@ export default function NotificationBell() {
   const known = useRef(new Set()); // ids already counted, so a late live event is not counted twice
   const announced = useRef(new Set()); // ids that have had their pop-up
   const reloadTimer = useRef(null);
+  const liveRef = useRef(null); // { fresh, onFocus } while the bell's effect runs
+
+  // A notification for them: read what's new (and pop it up). One read or cleared elsewhere: everything afresh.
+  useLive(["notification", "read", "reconnected"], (event) => {
+    if (event === "notification") liveRef.current?.fresh();
+    else liveRef.current?.onFocus();
+  });
   const loaded = useRef(false);
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
@@ -299,18 +304,18 @@ export default function NotificationBell() {
       await load();
     })();
 
+    // No asking every few seconds (Dec 2026): the live feed (live.js) says when one comes or one is read; and it all
+    // reads afresh on coming back to the page, when something is read here, and after the feed reconnects.
     const onFocus = () => { fresh(); load(); };
     const timerRef = reloadTimer;
+    liveRef.current = { fresh, onFocus };
     window.addEventListener("focus", onFocus);
     window.addEventListener(NOTIFICATIONS_CHANGED, onFocus);
-    const ask = setInterval(fresh, NEW_MS);
-    const timer = setInterval(load, POLL_MS);
     return () => {
       cancelled = true;
+      liveRef.current = null;
       window.removeEventListener("focus", onFocus);
       window.removeEventListener(NOTIFICATIONS_CHANGED, onFocus);
-      clearInterval(ask);
-      clearInterval(timer);
       clearTimeout(timerRef.current);
     };
   }, [me, supabase, load, reloadSoon, openItem, dismissPopup]);

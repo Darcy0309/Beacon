@@ -17,7 +17,7 @@ import { idleLimitFor } from "@/lib/idle";
 import { PhoneProvider } from "@/features/phone/phone";
 import NavigationProgress from "@/components/layout/navigation-progress";
 import ScreenTrail from "@/components/layout/screen-trail";
-import QuickDock from "@/components/layout/quick-dock";
+import LiveFeed from "@/features/notifications/components/live-feed";
 
 /**
  * The chrome around every workspace page: sidebar, access checks, and the
@@ -68,6 +68,8 @@ export default function WorkspaceShell({ children }) {
   const shell = (
     <div className="flex min-h-svh">
       <NavigationProgress />
+      {/* Notifications and messages as they happen, over one websocket (live.js). */}
+      {user?.status === "active" ? <LiveFeed userId={user.id} /> : null}
       <Suspense fallback={null}><ScreenTrail userId={user.id} /></Suspense>
       {tracked ? <ActivityTracker /> : null}
       {guarded ? <IdleGuard /> : null}
@@ -76,8 +78,6 @@ export default function WorkspaceShell({ children }) {
       <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
         {denied ? <NoAccess /> : children}
       </div>
-      {/* The phone and the chat, from any page: bottom right. */}
-      {user?.status === "active" ? <QuickDock /> : null}
     </div>
   );
   return calls ? <PhoneProvider tracked={tracked}>{shell}</PhoneProvider> : shell;

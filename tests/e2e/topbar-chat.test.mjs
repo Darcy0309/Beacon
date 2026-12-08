@@ -1,11 +1,11 @@
 /**
- * The phone and chat button at the bottom right (Dec 2026, in place of the top bar's phone button): pointing at it
- * puts it away and brings out a phone and a chat icon round it; the chat opens every conversation in a large window,
- * where a new one can be started and an old one answered.
+ * The phone and the chat in the top bar, a small button each (Sean, Dec 2026: the hover button at the bottom right took
+ * too many steps); the chat opens every conversation and group in a large window, where a new one can be started and
+ * an old one answered.
  *
  * Puts back what it changed.
  *
- *   node tests/run.mjs tests/e2e/quick-dock.test.mjs
+ *   node tests/run.mjs tests/e2e/topbar-chat.test.mjs
  */
 import { check, finish, section, sleep, until } from "../support/assert.mjs";
 import { signIn } from "../support/auth.mjs";
@@ -23,14 +23,11 @@ const clear = () => sql("delete from public.notifications where body like 'dock-
 const earlier = sql(`select count(*) from public.notifications where kind = 'message' and ((user_id = ${SEAN} and sender_id = ${AGENT}) or (user_id = ${AGENT} and sender_id = ${SEAN}))`);
 clear();
 
-const opacity = (page, sel) => page.ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); return el ? Number(getComputedStyle(el).opacity) : -1; })()`);
-const centre = (page, sel) => page.ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
-
-// The button, then its icons.
-const reveal = async (page) => {
-  await until(() => page.ev(`!!document.querySelector('[data-quick-button]')`));
-  await page.hover("[data-quick-button]");
-  return until(async () => (await opacity(page, "[data-quick=chat]")) > 0.95);
+// Open the chat window from the top bar.
+const openChat = async (page) => {
+  await until(() => page.ev(`!!document.querySelector('[data-topbar-title]') && !!document.querySelector('[data-chat-button]')`));
+  await page.click("[data-chat-button]");
+  return until(() => page.ev(`!!document.querySelector('[data-chat-window]')`));
 };
 
 const browser = await launchBrowser();
@@ -38,28 +35,24 @@ try {
   const sean = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 1440, height: 900 });
   await sean.go("/", 5000);
 
-  section("The button at the bottom right");
-  check("there, at the bottom right, in view", Boolean(await until(() => sean.ev(`(() => { const r = document.querySelector('[data-quick-button]')?.getBoundingClientRect();
-    return r && r.right > innerWidth - 40 && r.bottom > innerHeight - 40 && Number(getComputedStyle(document.querySelector('[data-quick-button]')).opacity) > 0.95; })()`), { timeout: 10000 })));
-  check("…its icons put away to begin with", (await opacity(sean, "[data-quick=phone]")) < 0.1 && (await opacity(sean, "[data-quick=chat]")) < 0.1);
-  const button = await centre(sean, "[data-quick-button]");
-  await sean.hover("[data-quick-button]");
-  check("pointing at it puts the button away", Boolean(await until(async () => (await opacity(sean, "[data-quick-button]")) < 0.05)));
-  check("…and brings out the phone and the chat", Boolean(await until(async () => (await opacity(sean, "[data-quick=phone]")) > 0.95 && (await opacity(sean, "[data-quick=chat]")) > 0.95)));
-  await sleep(600);
-  const phoneAt = await centre(sean, "[data-quick=phone]");
-  const chatAt = await centre(sean, "[data-quick=chat]");
-  const dist = (p) => Math.hypot(p.x - button.x, p.y - button.y);
-  check("…round it, on one circle: the phone to its left, the chat above", phoneAt.x < button.x - 40 && chatAt.y < button.y - 40
-    && Math.abs(dist(phoneAt) - dist(chatAt)) < 4, JSON.stringify({ button, phoneAt, chatAt }));
-  await sean.hover({ x: 400, y: 300 });
-  check("pointing away puts them back", Boolean(await until(async () => (await opacity(sean, "[data-quick=chat]")) < 0.1
-    && (await opacity(sean, "[data-quick-button]")) > 0.95)));
+  section("In the top bar");
+  check("a chat button and a phone button, one click each", Boolean(await until(() => sean.ev(`(() => {
+    const bar = document.querySelector('[data-topbar-title]')?.closest('header') ?? document.body; const c = document.querySelector('[data-chat-button]'); const p = document.querySelector('[data-phone-button]');
+    return c && p && c.getBoundingClientRect().top < 80 && p.getBoundingClientRect().top < 80; })()`), { timeout: 10000 })));
+  check("…and nothing at the bottom right any more", await sean.ev(`!document.querySelector('[data-quick-button], [data-quick-dock]')`));
+
+  section("Told, not asking");
+  // The live feed (websocket) in place of asking every few seconds: a page left alone sends the database nothing.
+  await sleep(3000); // what the page reads on opening, done
+  const rest = () => sean.ev(`performance.getEntriesByType('resource').filter((e) => e.name.includes('/rest/v1/')).length`);
+  const r0 = await rest();
+  await sleep(12000);
+  const r1 = await rest();
+  check("a page left alone for 12 seconds asks the database nothing", r1 - r0 === 0, `${r1 - r0} requests`);
 
   section("The chat window");
-  await reveal(sean);
-  await sean.mouseClick("[data-quick=chat]");
-  check("the chat opens in a large window", Boolean(await until(() => sean.ev(`(() => { const r = document.querySelector('[data-chat-window]')?.getBoundingClientRect(); return r && r.width > 900 && r.height > 500; })()`))));
+  await openChat(sean);
+  check("the chat opens in a large window", Boolean(await until(() => sean.ev(`(() => { const r = document.querySelector('[data-chat-window]')?.getBoundingClientRect(); return r && r.width > 900 && r.height > 380; })()`))));
   await until(() => sean.ev(`!!document.querySelector('[data-chat-new]')`)); // once the list is in
   await sean.click("[data-chat-new]");
   await until(() => sean.ev(`!!document.querySelector('[data-chat-person]')`));
@@ -76,8 +69,8 @@ try {
   section("The other side");
   const agent = await (await browser.newContext({ as: "agent@beacon.test" })).newPage({ width: 1440, height: 900 });
   await agent.go("/", 5000);
-  await reveal(agent);
-  await agent.mouseClick("[data-quick=chat]");
+  check("their chat button counts the message, on a badge of its own", Boolean(await until(() => agent.ev(`Number(document.querySelector('[data-chat-button-unread]')?.textContent) >= 1`))));
+  await openChat(agent);
   check("the conversation is in their list, unread", Boolean(await until(() => agent.ev(`!!document.querySelector('[data-chat-conversation="${SEAN}"] [data-chat-unread]')`))));
   await agent.click(`[data-chat-conversation="${SEAN}"]`);
   check("opening it shows the message", Boolean(await until(() => agent.ev(`document.querySelector('[data-chat-window] [role=log]')?.innerText.includes('First one from the chat window')`))));
@@ -114,9 +107,8 @@ try {
   check("a message to the group", Boolean(await until(() => sql(`select count(*) from public.chat_group_messages where body = 'dock-test Hello team'`) === "1")));
   const mike = await (await browser.newContext({ as: "mike@beacon.test" })).newPage({ width: 1440, height: 900 });
   await mike.go("/", 5000);
-  check("someone in it sees a dot on the button", Boolean(await until(() => mike.ev(`!!document.querySelector('[data-quick-unread]')`))));
-  await reveal(mike);
-  await mike.mouseClick("[data-quick=chat]");
+  check("someone in it sees a dot on the chat button", Boolean(await until(() => mike.ev(`!!document.querySelector('[data-chat-button-unread]')`))));
+  await openChat(mike);
   const GROUP = sql("select id from public.chat_groups where name = 'Dock test team'");
   check("…the group in their list, unread", Boolean(await until(() => mike.ev(`!!document.querySelector('[data-chat-group="${GROUP}"] [data-chat-unread]')`))));
   await mike.click(`[data-chat-group="${GROUP}"]`);
@@ -125,16 +117,45 @@ try {
   await mike.key("Enter");
   check("their answer comes up for the others by itself", Boolean(await until(() => sean.ev(`document.querySelector('[data-group-thread] [role=log]')?.innerText.includes('Morning all')`), { timeout: 12000 })));
   check("…no adding people for someone who didn't start it", !(await mike.ev(`!!document.querySelector('[data-group-add]')`)));
+  check("emoji and GIF buttons in a group too", await sean.ev(`!!document.querySelector('[data-group-thread] [data-emoji-open]') && !!document.querySelector('[data-group-thread] [data-gif-open]')`));
+  const mikeApi = await signIn("mike@beacon.test");
+  const { error: gifErr } = await mikeApi.sb.rpc("chat_group_send", { p_group: Number(GROUP), p_body: "", p_attachment: { kind: "gif", url: "https://media.giphy.com/media/dock-test/giphy.gif", width: 200, height: 150, title: "dock-test" } });
+  check("a GIF sent to the group", !gifErr, gifErr?.message);
+  check("…shown in the group", Boolean(await until(() => sean.ev(`!!document.querySelector('[data-group-thread] img[data-gif-message][src*="dock-test"]')`), { timeout: 12000 })));
+  const { error: badErr } = await mikeApi.sb.rpc("chat_group_send", { p_group: Number(GROUP), p_body: "", p_attachment: { kind: "gif", url: "https://example.com/x.gif" } });
+  check("…but only from GIPHY", /can't be sent/i.test(badErr?.message ?? ""), badErr?.message);
+
+  section("The window grows with the conversation, up to a point");
+  const tall = () => sean.ev(`Math.round(document.querySelector('[data-chat-window]').getBoundingClientRect().height)`);
+  const before = await tall();
+  sql(`insert into public.chat_group_messages (group_id, sender_id, body) select ${GROUP}, ${MIKE}, 'dock-test line ' || g from generate_series(1, 6) g`);
+  await until(() => sean.ev(`(document.querySelector('[data-group-thread] [role=log]')?.innerText ?? '').includes('dock-test line 6')`), { timeout: 12000 });
+  await sleep(300);
+  const more = await tall();
+  check("taller with more messages", more > before + 40, `${before}px → ${more}px`);
+  sql(`insert into public.chat_group_messages (group_id, sender_id, body) select ${GROUP}, ${MIKE}, 'dock-test line ' || g from generate_series(7, 60) g`);
+  await until(() => sean.ev(`(document.querySelector('[data-group-thread] [role=log]')?.innerText ?? '').includes('dock-test line 60')`), { timeout: 12000 });
+  await sleep(300);
+  const most = await tall();
+  check("…up to its limit, then the messages scroll", most <= Math.min(900 * 0.88, 52 * 16) + 1 && most >= more
+    && (await sean.ev(`(() => { const l = document.querySelector('[data-group-thread] [role=log]'); return l.scrollHeight > l.clientHeight + 50; })()`)), `${most}px`);
 
   section("No phone for a client");
   const client = await (await browser.newContext({ as: "client@beacon.test" })).newPage({ width: 1440, height: 900 });
   await client.go("/", 5000);
-  check("the button, with the chat only", Boolean(await until(() => client.ev(`!!document.querySelector('[data-quick=chat]')`)))
-    && !(await client.ev(`!!document.querySelector('[data-quick=phone]')`)));
+  check("the chat button only", Boolean(await until(() => client.ev(`!!document.querySelector('[data-chat-button]')`)))
+    && !(await client.ev(`!!document.querySelector('[data-phone-button]')`)));
+
+  section("On a phone");
+  const small = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 390, height: 844 });
+  await small.go("/", 5000);
+  await until(() => small.ev(`!!document.querySelector('[data-chat-button]')`));
+  const over = await small.ev("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  check("both buttons fit the top bar, no sideways scrolling", over <= 0 && (await small.ev(`(() => { const r = document.querySelector('[data-chat-button]').getBoundingClientRect(); return r.right <= innerWidth && r.width > 0; })()`)), `overflow ${over}px`);
 } finally {
-  restore("Quick dock");
+  restore("dock-test");
   clear();
   browser.close();
 }
 
-finish("quick dock");
+finish("top bar chat");

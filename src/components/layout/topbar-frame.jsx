@@ -17,7 +17,7 @@ const SLOPE = 14; // px across each of the tab's sloped sides
 export default function TopbarFrame({ left, title, right, className, ...rest }) {
   return (
     <header data-topbar-frame {...rest} className={cn("sticky top-0 z-40 grid h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] grid-rows-[3.5rem] items-start", className)}>
-      <div className={cn("flex h-14 min-w-0 items-center gap-3 border-b pl-4 pr-3 sm:pl-6", FACE, EDGE)}>{left}</div>
+      <div className={cn("flex h-14 min-w-0 items-center gap-1.5 border-b pl-3 pr-2 sm:gap-3 sm:pl-6 sm:pr-3", FACE, EDGE)}>{left}</div>
 
       {/* The title's tab: the bar's edge dips under it, its sides sloped. */}
       <div data-topbar-tab className="flex items-stretch" style={{ height: BAR + TAB_DROP }}>

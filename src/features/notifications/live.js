@@ -1,0 +1,103 @@
+"use client";
+
+/**
+ * The live feed (Dec 2026, migration 20270416): what has to reach someone at once (a notification, a message, its
+ * being read, a reaction, a group message) told over Realtime's websocket, in place of the bell and the conversations
+ * asking every few seconds. One private channel per person, "user:<id>"; the database puts a small event on it the
+ * moment something happens, and the bell, the conversations and the chat button each pick out the ones they want.
+ * Realtime Broadcast only: never its database change feed (20270407: the live database's heaviest load).
+ *
+ * Pages that only show work as it goes (a lead's Conversation, the dashboard's call activity, a transcript under way)
+ * still ask now and then while on screen: they change with every call, all day, and nothing there is urgent.
+ *
+ * A tab out of sight for a while lets the websocket go (an idle connection still holds a socket and memory on the
+ * Realtime server), and takes it up again on coming back, reading afresh what it missed ("reconnected"). Desktop
+ * pop-ups for a tab out of sight come by Web Push (desktop.js), not by this.
+ *
+ *   startLive(userId)          opened by <LiveFeed /> in the workspace, closed with it
+ *   useLive(events, handler)   handler(event, payload) for those events, while mounted
+ */
+
+import { useEffect, useRef } from "react";
+import { createClient } from "@/lib/supabase/client";
+
+// Out of sight this long: the websocket goes, until the tab is looked at again.
+const AWAY_MS = 5 * 60_000;
+
+const listeners = new Set();
+let current = null; // { userId, supabase, channel, joined, hiddenTimer, stop }
+
+const emit = (event, payload) => {
+  for (const l of listeners) {
+    if (l.events.includes(event)) {
+      try { l.handler.current(event, payload ?? {}); } catch { /* one listener's fault stays its own */ }
+    }
+  }
+};
+
+function open(state) {
+  const channel = state.supabase.channel(`user:${state.userId}`, { config: { private: true } });
+  channel.on("broadcast", { event: "*" }, ({ event, payload }) => emit(event, payload));
+  state.channel = channel;
+  // Private: Realtime checks who is joining from the signed-in session's token.
+  state.supabase.realtime.setAuth().finally(() => {
+    if (current !== state || state.channel !== channel) return;
+    channel.subscribe((status) => {
+      if (status !== "SUBSCRIBED") return;
+      // Back after a drop, or after the tab was away: anything sent meanwhile was missed.
+      if (state.joined) emit("reconnected");
+      state.joined = true;
+    });
+  });
+}
+
+function close(state) {
+  if (!state.channel) return;
+  const channel = state.channel;
+  state.channel = null;
+  state.supabase.removeChannel(channel); // the last channel: the websocket closes
+}
+
+export function startLive(userId) {
+  if (!userId) return () => {};
+  if (current?.userId === userId) return () => {};
+  stopLive();
+  const state = { userId, supabase: createClient(), channel: null, joined: false, hiddenTimer: null };
+  current = state;
+  open(state);
+
+  const onVisibility = () => {
+    clearTimeout(state.hiddenTimer);
+    if (document.hidden) {
+      state.hiddenTimer = setTimeout(() => close(state), AWAY_MS);
+    } else if (!state.channel) {
+      open(state);
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  state.stop = () => {
+    clearTimeout(state.hiddenTimer);
+    document.removeEventListener("visibilitychange", onVisibility);
+    close(state);
+  };
+  return stopLive;
+}
+
+export function stopLive() {
+  if (!current) return;
+  const state = current;
+  current = null;
+  state.stop?.();
+}
+
+/** Calls handler(event, payload) for each of `events` that comes in while mounted. */
+export function useLive(events, handler) {
+  const ref = useRef(handler);
+  ref.current = handler;
+  const key = events.join(",");
+  useEffect(() => {
+    const entry = { events: key.split(","), handler: ref };
+    listeners.add(entry);
+    return () => listeners.delete(entry);
+  }, [key]);
+}

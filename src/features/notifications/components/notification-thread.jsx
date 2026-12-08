@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { replyToNotification, markThreadRead, toggleReaction } from "@/features/notifications/actions";
 import { sendChatMessage } from "@/features/notifications/chat-actions";
 import { setActiveChat, announceNotificationsChanged } from "@/features/notifications/active-chat";
+import { useLive } from "@/features/notifications/live";
 import EmojiPicker from "@/features/notifications/components/emoji-picker";
 import GifPicker from "@/features/notifications/components/gif-picker";
 import { VoicePlayer, VoiceRecorder } from "@/features/notifications/components/voice-message";
@@ -159,19 +160,27 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
     toEndRef.current?.();
   }, [messages.length]);
 
-  // Kept up to date by asking every few seconds while it is open and in view (Dec 2026: Realtime's database change
-  // feed, which did this, was the live database's heaviest load): their new messages, receipts for yours, and
-  // reactions either way.
+  // Kept up to date when the live feed says something changed (live.js, Dec 2026; no more asking every few seconds):
+  // their new messages, receipts for yours, and reactions either way. Then one read of what changed.
   const live = useRef([]);
   live.current = messages;
+  const pollRef = useRef(null);
+  useLive(["notification", "receipt", "reaction", "reconnected"], (event, p) => {
+    if (event === "notification" && !(p.kind === "message" && p.sender_id === person.id)) return;
+    if (event === "receipt" && !(p.ids ?? []).some((id) => ids.current.has(id))) return;
+    if (event === "reaction" && !ids.current.has(p.message_id)) return;
+    pollRef.current?.();
+  });
   useEffect(() => {
     if (!me) return;
     const supabase = createClient();
     let cancelled = false;
     let busy = false;
+    let again = false; // an event came while reading: read once more after
     const same = (a = [], b = []) => a.length === b.length && a.every((x) => b.some((y) => y.emoji === x.emoji && y.user_id === x.user_id));
     const poll = async () => {
-      if (cancelled || busy || document.hidden) return;
+      if (cancelled) return;
+      if (busy) { again = true; return; }
       busy = true;
       try {
         const shown = live.current.filter((m) => typeof m.id === "number");
@@ -197,14 +206,15 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
         }
       } finally {
         busy = false;
+        if (again && !cancelled) { again = false; poll(); }
       }
     };
-    const timer = setInterval(poll, 4000);
+    pollRef.current = poll;
     const onFocus = () => router.refresh();
     window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      pollRef.current = null;
       window.removeEventListener("focus", onFocus);
     };
   }, [me, person.id, router]);
