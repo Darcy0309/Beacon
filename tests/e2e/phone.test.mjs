@@ -147,7 +147,7 @@ try {
   await sean.click("[data-phone-settings-done]");
 
   section("From page to page");
-  await sean.click(`a[href="/work"]`, "My projects");
+  await sean.click(`a[href="/work"]`, "My Projects");
   check("the phone stays open as the manager moves on", Boolean(await until(async () => (await sean.path()) === "/work" && sean.ev(`!!document.querySelector('[data-phone-panel] [data-phone-keypad]')`), { timeout: 8000 })),
     await sean.path());
 
