@@ -17,6 +17,7 @@ import { idleLimitFor } from "@/lib/idle";
 import { PhoneProvider } from "@/features/phone/phone";
 import NavigationProgress from "@/components/layout/navigation-progress";
 import ScreenTrail from "@/components/layout/screen-trail";
+import QuickDock from "@/components/layout/quick-dock";
 
 /**
  * The chrome around every workspace page: sidebar, access checks, and the
@@ -75,6 +76,8 @@ export default function WorkspaceShell({ children }) {
       <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
         {denied ? <NoAccess /> : children}
       </div>
+      {/* The phone and the chat, from any page: bottom right. */}
+      {user?.status === "active" ? <QuickDock /> : null}
     </div>
   );
   return calls ? <PhoneProvider tracked={tracked}>{shell}</PhoneProvider> : shell;

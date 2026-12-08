@@ -3,7 +3,6 @@ import ThemeToggle from "@/components/layout/theme-toggle";
 import TopbarFrame from "@/components/layout/topbar-frame";
 import GlobalSearch from "@/features/search/components/global-search";
 import NotificationBell from "@/features/notifications/components/notification-bell";
-import PhoneButton from "@/features/phone/components/phone-button";
 import { ScreenName } from "@/components/layout/screen-trail";
 
 /**
@@ -40,7 +39,6 @@ export default function Topbar({ title, sub, tag, aside = null, name = null }) {
             <span className="size-1.5 rounded-full bg-emerald-400 animate-lighthouse-pulse" />
             Live
           </span>
-          <PhoneButton />
           <ThemeToggle />
           <NotificationBell />
         </>

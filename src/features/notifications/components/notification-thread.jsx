@@ -10,6 +10,7 @@ import { useMounted } from "@/components/shared/local-time";
 import { useRole } from "@/components/layout/role-provider";
 import { createClient } from "@/lib/supabase/client";
 import { replyToNotification, markThreadRead, toggleReaction } from "@/features/notifications/actions";
+import { sendChatMessage } from "@/features/notifications/chat-actions";
 import { setActiveChat, announceNotificationsChanged } from "@/features/notifications/active-chat";
 import EmojiPicker from "@/features/notifications/components/emoji-picker";
 import GifPicker from "@/features/notifications/components/gif-picker";
@@ -64,7 +65,7 @@ function snippet(m) {
  */
 const recordLink = (link) => typeof link === "string" && /^\/(?![/\\])/.test(link) && /\/\d+(?=$|[/?#])|[?&][a-z_]+=\d+(?=$|&|#)/i.test(link);
 
-export default function NotificationThread({ anchorId, anchorUnread, person, messages: initial }) {
+export default function NotificationThread({ anchorId, anchorUnread, person, messages: initial, chatTo = null, listClassName = null }) {
   const router = useRouter();
   const mounted = useMounted();
   const { user } = useRole();
@@ -111,10 +112,13 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
     const fresh = messages.filter((m) => !m.mine && !m.read_at && typeof m.id === "number" && !marked.current.has(m.id));
     const openAnchor = anchorUnread && !marked.current.has("anchor");
     if (!fresh.length && !openAnchor) return;
+    // In the chat window there may be no notification it opened from: their latest message stands in.
+    const mark = anchorId ?? fresh.at(-1)?.id;
+    if (!mark) return;
     fresh.forEach((m) => marked.current.add(m.id));
     marked.current.add("anchor");
     const f = new FormData();
-    f.set("id", String(anchorId));
+    f.set("id", String(mark));
     // Quiet when it fails: they only stay unread until the next visit.
     reach(() => markThreadRead(f)).then(announceNotificationsChanged);
   }, [messages, anchorId, anchorUnread]);
@@ -215,14 +219,16 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
     }]);
     setQuote(null);
     const f = new FormData();
-    f.set("id", String(target));
+    // The chat window sends to the person (a reply to their latest, or the first message to them); the page, a reply.
+    if (chatTo) f.set("to", String(chatTo));
+    else f.set("id", String(target));
     f.set("body", body);
     if (quoted) f.set("quote", String(quoted.id));
     if (attachment) f.set("attachment", JSON.stringify(attachment));
     startTransition(async () => {
-      const result = await reach(() => replyToNotification(f));
+      const result = await reach(() => (chatTo ? sendChatMessage(f) : replyToNotification(f)));
       if (result?.ok) {
-        setExtra((xs) => xs.map((m) => (m.id === tempId ? result.data.message : m)));
+        setExtra((xs) => xs.map((m) => (m.id === tempId ? result.data.message ?? { ...m, pending: false } : m)));
         resolve(true);
       } else {
         setExtra((xs) => xs.filter((m) => m.id !== tempId));
@@ -292,14 +298,14 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
         role="log"
         aria-label={`Conversation with ${person.name}`}
         aria-live="polite"
-        className="h-[min(68svh,46rem)] min-h-[22rem] overflow-y-auto px-4 py-5 sm:px-6 lg:h-[calc(100svh-23.5rem)]"
+        className={listClassName ?? "h-[min(68svh,46rem)] min-h-[22rem] overflow-y-auto px-4 py-5 sm:px-6 lg:h-[calc(100svh-23.5rem)]"}
       >
         {/* The messages, in one box whose height the list watches (below): it grows as pictures and GIFs load. */}
         <div ref={contentRef} className="space-y-3.5">
         {messages.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted-foreground">
             <MessageSquare className="size-5" />
-            No messages with {first} yet.{person.active ? " Write below to reply about this notification." : ""}
+            No messages with {first} yet.{person.active ? (chatTo ? " Write below to start." : " Write below to reply about this notification.") : ""}
           </div>
         ) : (
           messages.map((m) => {
