@@ -93,9 +93,9 @@ try {
   const described = await until(() => sean.ev(`document.querySelector('[role=tooltip][data-tip-open]')?.textContent ?? ''`).then((t) => /Stays on active DBDev call lists/.test(t) && t));
   check("…which shows over the button on hover instead, in the app's style", Boolean(described) && lmButton.title === "", lmButton.title || "no tooltip");
   await sean.hover({ x: 5, y: 5 });
-  // The notes open with the date (the business's) and who is writing: "10/2/26 seanf: ".
+  // The notes open with the date (the business's) and who is writing: "10/2/26 sfitzgerald: ".
   const [y, m, d] = sql("select (now() at time zone public.business_tz())::date").split("-");
-  const stamp = `${Number(m)}/${Number(d)}/${y.slice(2)} seanf:`;
+  const stamp = `${Number(m)}/${Number(d)}/${y.slice(2)} sfitzgerald:`;
   const opened = await until(() => sean.ev(`document.querySelector('textarea[name="notes"]')?.value ?? ''`).then((v) => v.startsWith(stamp) && v));
   check("entering the notes starts them with the date and username", Boolean(opened), `${await sean.ev(`document.querySelector('textarea[name="notes"]')?.value`)} vs ${stamp}`);
   await sean.fill('textarea[name="notes"]', `${stamp} Left a message with the office manager`);

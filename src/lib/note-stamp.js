@@ -5,12 +5,16 @@
 import { todayIn, todayIso } from "./dates.js";
 
 /**
- * "10/8/26 seanf:" — the day is the business's (`timeZone`), the name the
- * username, or first name and last initial.
+ * "10/8/26 kmillar:" — the day is the business's (`timeZone`), the name the first initial and last name on the user
+ * (Sean, Dec 2026: a manager whose name changed on marrying still showed as the username from her old email); the
+ * username only when there's no name.
  */
 export function noteStamp(user, timeZone) {
   const [y, m, d] = (timeZone ? todayIn(timeZone) : todayIso()).split("-");
-  const who = (user?.username || `${user?.first_name ?? ""}${(user?.last_name ?? "").slice(0, 1)}` || "me").toLowerCase().replace(/\s+/g, "");
+  const first = String(user?.first_name ?? "").trim();
+  const last = String(user?.last_name ?? "").trim();
+  const name = last ? `${first.slice(0, 1)}${last}` : first;
+  const who = (name || user?.username || "me").toLowerCase().replace(/\s+/g, "");
   return `${Number(m)}/${Number(d)}/${y.slice(2)} ${who}:`;
 }
 

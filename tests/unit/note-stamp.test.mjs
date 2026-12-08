@@ -8,9 +8,12 @@ const check = (label, cond, detail = "") => {
   else { console.error(`✗ ${label}${detail ? ` — ${detail}` : ""}`); failures++; }
 };
 
-const stamp = noteStamp({ username: "SeanF" }, "America/Phoenix");
-check("the stamp: the day and who, “10/8/26 seanf:”", /^\d{1,2}\/\d{1,2}\/\d{2} seanf:$/.test(stamp), stamp);
-check("…the name from first name and last initial when there is no username", noteStamp({ first_name: "Mike", last_name: "Preston" }, "UTC").endsWith(" mikep:"));
+const stamp = noteStamp({ first_name: "Sean", last_name: "Fitzgerald", username: "seanf" }, "America/Phoenix");
+check("the stamp: the day and who, “10/8/26 sfitzgerald:”", /^\d{1,2}\/\d{1,2}\/\d{2} sfitzgerald:$/.test(stamp), stamp);
+check("…first initial and last name from the user, not the username from an old email", noteStamp({ first_name: "Kristy", last_name: "Millar", username: "kristyw" }, "UTC").endsWith(" kmillar:"));
+check("…a last name in two words, as one", noteStamp({ first_name: "Ana", last_name: "De la Cruz" }, "UTC").endsWith(" adelacruz:"));
+check("…the first name alone when there's no last name", noteStamp({ first_name: "Cher", username: "cher1" }, "UTC").endsWith(" cher:"));
+check("…the username when there's no name at all", noteStamp({ username: "SeanF" }, "UTC").endsWith(" seanf:"));
 check("an empty box starts with the stamp", withNewLine("", stamp) === `${stamp} `);
 const trail = "10/6/26 seanf: Appt set with Daniel – Tue 10am";
 check("one with notes keeps them and starts a new stamped line under them", withNewLine(`${trail}\n\n`, stamp) === `${trail}\n${stamp} `);
