@@ -230,10 +230,16 @@ export async function addReferral(prevState, formData) {
 export async function updateLead(prevState, formData) {
   const id = idFrom(formData);
   if (!id) return fail("Missing lead id.");
-  const { failed } = check(formData, schemas.lead);
+  const supabase = await createClient();
+  // What an import (or the old system) left on the record isn't checked again unless it's changed (Sean, Dec 2026:
+  // an 8-digit SIC code stopped a manager saving an appointment): only what's typed now is held to the rules, and
+  // what's left as it was stays as it was.
+  const { data: stored } = await supabase.from("leads").select("*").eq("id", id).maybeSingle();
+  const kept = new Set(Object.keys(schemas.lead).filter((k) => stored && k in stored && formData.has(k) && formData.getAll(k).length === 1
+    && String(formData.get(k) ?? "").trim() === String(stored[k] ?? "").trim()));
+  const { failed } = check(formData, Object.fromEntries(Object.entries(schemas.lead).filter(([k]) => !kept.has(k))));
   if (failed) return failed;
 
-  const supabase = await createClient();
   // The answers to its campaign type's own fields (Nov 2026), checked before anything is saved.
   let customValues = null;
   if ([...formData.keys()].some((k) => k.startsWith("custom."))) {
@@ -248,7 +254,7 @@ export async function updateLead(prevState, formData) {
   const { error } = await supabase
     .from("leads")
     // Editing the record is not working the name: only a call (record_call_result) sets date_last_worked.
-    .update({ ...onlySubmitted(formData, leadPayload(formData)), ...(customValues ? { custom: customValues } : {}) })
+    .update({ ...Object.fromEntries(Object.entries(onlySubmitted(formData, leadPayload(formData))).filter(([k]) => !kept.has(k))), ...(customValues ? { custom: customValues } : {}) })
     .eq("id", id);
   if (error) return fail(error);
   const notesError = await saveInternalNotes(supabase, id, formData);

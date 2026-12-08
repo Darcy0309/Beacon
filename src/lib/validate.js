@@ -228,8 +228,9 @@ export const schemas = {
     state: [stateCode],
     zip: [zip],
     county: [max(60)],
-    // 4 digits, or with the 2-digit extension the SIC list carries ("7342-00").
-    sic_code: [rules.pattern(/^\d{3,4}(-?\d{2})?$/, "SIC codes are 4 digits, e.g. 6411, 0111 or 7342-00")],
+    // 4 digits, with the 2-digit extension the SIC list carries ("7342-00"), or the 8-digit form other lists use
+    // ("73420000", Sean's old system, Dec 2026).
+    sic_code: [rules.pattern(/^(\d{2,8}|\d{4}-\d{2,4})$/, "SIC codes are digits, e.g. 6411, 7342-00 or 73420000")],
     description: [max(255)],
     list_source: [max(80)],
     location: [max(60)],
