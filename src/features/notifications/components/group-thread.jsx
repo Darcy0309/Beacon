@@ -1,0 +1,198 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { ArrowLeft, Loader2, LogOut, Send, UserPlus, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { createClient } from "@/lib/supabase/client";
+import { addToChatGroup, leaveChatGroup } from "@/features/notifications/chat-actions";
+import { announceNotificationsChanged } from "@/features/notifications/active-chat";
+import LinkedText from "@/components/shared/linked-text";
+import { initialsOf } from "@/lib/format";
+import { reach } from "@/lib/reach";
+import { cn } from "@/lib/utils";
+
+const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const day = (iso) => new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+
+/**
+ * A group chat (Dec 2026), in the chat window: everyone's messages, each with who wrote it, kept up to date by asking
+ * every few seconds while it is open and in view (as the direct messages are). Text only. Whoever started the group
+ * (or an administrator in it) adds people; anyone leaves.
+ */
+export default function GroupThread({ groupId, people = [], onLeft, onBack, listClassName }) {
+  const [group, setGroup] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [find, setFind] = useState("");
+  const [gone, setGone] = useState(false);
+  const listRef = useRef(null);
+  const newest = useRef(0);
+  const supabase = useRef(null);
+
+  const take = useCallback((data) => {
+    if (!data) { setGone(true); return; }
+    setGroup(data.group);
+    setMembers(data.members ?? []);
+    const fresh = data.messages ?? [];
+    if (fresh.length) {
+      newest.current = Math.max(newest.current, ...fresh.map((m) => m.id));
+      setMessages((ms) => [...ms, ...fresh.filter((m) => !ms.some((x) => x.id === m.id))]);
+      announceNotificationsChanged();
+    }
+  }, []);
+
+  useEffect(() => {
+    supabase.current ??= createClient();
+    let cancelled = false;
+    let busy = false;
+    newest.current = 0;
+    setMessages([]);
+    setGroup(null);
+    setGone(false);
+    const poll = async () => {
+      if (cancelled || busy || (newest.current && document.hidden)) return;
+      busy = true;
+      try {
+        const { data, error } = await supabase.current.rpc("chat_group_open", { p_group: groupId, p_after: newest.current });
+        if (!cancelled && !error) take(data);
+      } finally {
+        busy = false;
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 4000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [groupId, take]);
+
+  // Always at the newest message.
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length]);
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    const { data, error } = await supabase.current.rpc("chat_group_send", { p_group: groupId, p_body: body });
+    setSending(false);
+    if (error) { toast.error(error.message); return; }
+    setText("");
+    newest.current = Math.max(newest.current, data.id);
+    setMessages((ms) => (ms.some((m) => m.id === data.id) ? ms : [...ms, data]));
+  };
+
+  const inIt = new Set(members.map((m) => m.id));
+  const q = find.trim().toLowerCase();
+  const addable = people.filter((p) => !inIt.has(p.id) && (!q || p.name.toLowerCase().includes(q)));
+  const add = async (id) => {
+    const r = await reach(() => addToChatGroup(groupId, [id]));
+    if (!r?.ok) { toast.error(r?.error ?? "They couldn't be added."); return; }
+    const person = people.find((p) => p.id === id);
+    setMembers((ms) => [...ms, { id, name: person?.name ?? "", active: true }]);
+  };
+  const leave = async () => {
+    if (!window.confirm(`Leave ${group?.name ?? "this group"}? You won't see its messages any more.`)) return;
+    const r = await reach(() => leaveChatGroup(groupId));
+    if (!r?.ok) { toast.error(r?.error ?? "Couldn't leave the group."); return; }
+    onLeft?.();
+  };
+
+  if (gone) {
+    return <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">You're not in this group any more.</div>;
+  }
+
+  let lastDay = null;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-group-thread={groupId}>
+      <header className="flex items-center gap-3 border-b border-[var(--panel-border)] px-4 py-3 pr-12">
+        {onBack ? (
+          <Button size="icon" variant="ghost" className="sm:hidden" aria-label="Back to the conversations" onClick={onBack}>
+            <ArrowLeft className="size-4" />
+          </Button>
+        ) : null}
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
+          <Users className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold" data-group-name>{group?.name ?? "…"}</span>
+          <span className="block truncate text-xs text-muted-foreground" data-group-members title={members.map((m) => m.name).join(", ")}>
+            {members.length ? `${members.length} people: ${members.map((m) => m.name.split(" ")[0]).join(", ")}` : ""}
+          </span>
+        </span>
+        {group?.mayAdd ? (
+          <Button size="sm" variant={adding ? "secondary" : "outline"} data-group-add onClick={() => { setAdding((a) => !a); setFind(""); }}>
+            <UserPlus className="size-3.5" /> Add people
+          </Button>
+        ) : null}
+        <Button size="icon" variant="ghost" aria-label="Leave the group" title="Leave the group" data-group-leave onClick={leave}>
+          <LogOut className="size-4" />
+        </Button>
+      </header>
+
+      {adding ? (
+        <div className="border-b border-[var(--panel-border)] px-4 py-3">
+          <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find someone" aria-label="Find someone" className="h-8 text-sm" />
+          <div className="mt-2 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+            {addable.length ? addable.slice(0, 40).map((p) => (
+              <button key={p.id} type="button" data-group-add-person={p.id} onClick={() => add(p.id)}
+                className="cursor-pointer rounded-md border border-[var(--panel-border)] px-2 py-1 text-xs transition-colors hover:border-primary/50 hover:text-primary">
+                + {p.name}
+              </button>
+            )) : <span className="text-xs text-muted-foreground">No one else to add.</span>}
+          </div>
+        </div>
+      ) : null}
+
+      <div ref={listRef} role="log" aria-label={`Group ${group?.name ?? ""}`} aria-live="polite"
+        className={cn("min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4", listClassName)}>
+        {!group ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+        ) : messages.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">No messages yet. Write below to start.</p>
+        ) : messages.map((m, i) => {
+          const d = day(m.created_at);
+          const showDay = d !== lastDay;
+          lastDay = d;
+          const prev = messages[i - 1];
+          const showName = !m.mine && (showDay || prev?.sender?.id !== m.sender?.id);
+          return (
+            <div key={m.id}>
+              {showDay ? <p className="my-3 text-center text-[0.65rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">{d}</p> : null}
+              <div className={cn("flex items-end gap-2", m.mine && "justify-end")} data-group-message={m.id}>
+                {!m.mine ? (
+                  <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[0.6rem] font-bold text-muted-foreground", !showName && "invisible")}>
+                    {initialsOf(m.sender?.name ?? "")}
+                  </span>
+                ) : null}
+                <div className={cn("max-w-[75%] rounded-2xl px-3.5 py-2 text-sm",
+                  m.mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-muted")}>
+                  {showName ? <p className="mb-0.5 text-[0.7rem] font-semibold text-primary">{m.sender?.name}</p> : null}
+                  <p className="whitespace-pre-wrap break-words"><LinkedText text={m.body} /></p>
+                  <p className={cn("mt-0.5 text-right text-[0.62rem]", m.mine ? "text-primary-foreground/70" : "text-muted-foreground")}>{time(m.created_at)}</p>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <form className="flex items-end gap-2 border-t border-[var(--panel-border)] px-4 py-3"
+        onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <Textarea name="body" rows={1} value={text} maxLength={1000} aria-label="Message the group"
+          placeholder="Message the group" className="max-h-32 min-h-10 flex-1 resize-none"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+        <Button type="submit" size="icon" disabled={!text.trim() || sending} aria-label="Send">
+          {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+        </Button>
+      </form>
+    </div>
+  );
+}

@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Loader2, MessageSquare, Plus, Search } from "lucide-react";
+import { toast } from "sonner";
+import { ArrowLeft, Check, Loader2, MessageSquare, Plus, Search, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import NotificationThread from "@/features/notifications/components/notification-thread";
-import { chatConversations, chatWith } from "@/features/notifications/chat-actions";
+import GroupThread from "@/features/notifications/components/group-thread";
+import { chatConversations, chatWith, createChatGroup } from "@/features/notifications/chat-actions";
 import { NOTIFICATIONS_CHANGED } from "@/features/notifications/active-chat";
 import { initialsOf } from "@/lib/format";
 import { reach } from "@/lib/reach";
@@ -15,32 +17,38 @@ import { cn } from "@/lib/utils";
 const when = (iso) => {
   if (!iso) return "";
   const d = new Date(iso);
-  const today = new Date();
-  return d.toDateString() === today.toDateString()
+  return d.toDateString() === new Date().toDateString()
     ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : d.toLocaleDateString([], { month: "short", day: "numeric" });
 };
 
-function Avatar({ name, className }) {
+function Avatar({ name, group = false, className }) {
   return (
-    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-[0.7rem] font-bold text-primary", className)}>
-      {initialsOf(name)}
+    <span className={cn("flex size-9 shrink-0 items-center justify-center border border-primary/30 bg-primary/10 text-[0.7rem] font-bold text-primary",
+      group ? "rounded-lg" : "rounded-full", className)}>
+      {group ? <Users className="size-4" /> : initialsOf(name)}
     </span>
   );
 }
 
+const THREAD_HEIGHT = "h-[calc(min(88svh,52rem)-12rem)] min-h-40 overflow-y-auto px-1 py-4 sm:px-3";
+
 /**
  * The chat window (Dec 2026): every conversation, from any page, in one large window opened from the button at the
- * bottom right. Conversations on the left (the latest first, unread counts), the one picked on the right; "New chat"
- * starts one with anyone they may write to.
+ * bottom right. Conversations and group chats on the left (the latest first, unread counts), the one picked on the
+ * right. Administrators and account managers start a conversation (New chat) or a group (New group) with the people
+ * they may message. Names only: no roles shown (Dec 2026).
  */
 export default function ChatWindow({ open, onOpenChange }) {
-  const [list, setList] = useState(null); // { conversations, people }
-  const [picked, setPicked] = useState(null); // person id
-  const [chat, setChat] = useState(null); // { person, messages, anchor, anchorUnread }
+  const [list, setList] = useState(null); // { conversations, groups, people, starts }
+  const [picked, setPicked] = useState(null); // { kind: "dm" | "group", id }
+  const [chat, setChat] = useState(null); // a direct conversation: { person, messages, anchor, anchorUnread }
   const [loading, setLoading] = useState(false);
-  const [starting, setStarting] = useState(false); // the "New chat" list in place of the conversations
+  const [mode, setMode] = useState("list"); // list | new | group
   const [find, setFind] = useState("");
+  const [groupName, setGroupName] = useState("");
+  const [members, setMembers] = useState([]);
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     const r = await reach(() => chatConversations());
@@ -59,83 +67,156 @@ export default function ChatWindow({ open, onOpenChange }) {
     };
   }, [open, load]);
 
-  const pick = useCallback(async (id) => {
-    setPicked(id);
-    setStarting(false);
-    setFind("");
+  const reset = () => { setMode("list"); setFind(""); setGroupName(""); setMembers([]); };
+
+  const pickPerson = useCallback(async (id) => {
+    setPicked({ kind: "dm", id });
+    reset();
     setChat(null);
     setLoading(true);
     const r = await reach(() => chatWith(id));
     setLoading(false);
     if (r?.ok) setChat(r.data);
+    else toast.error(r?.error ?? "That conversation couldn't be opened.");
   }, []);
+  const pickGroup = (id) => {
+    setPicked({ kind: "group", id });
+    setChat(null);
+    reset();
+  };
 
   // Closed: back to the list next time.
   useEffect(() => {
-    if (!open) { setPicked(null); setChat(null); setStarting(false); setFind(""); }
+    if (!open) { setPicked(null); setChat(null); reset(); }
   }, [open]);
 
-  const conversations = list?.conversations ?? [];
+  const createGroup = async () => {
+    setCreating(true);
+    const f = new FormData();
+    f.set("name", groupName);
+    members.forEach((id) => f.append("member", String(id)));
+    const r = await reach(() => createChatGroup(f));
+    setCreating(false);
+    if (!r?.ok) { toast.error(r?.error ?? "The group couldn't be made."); return; }
+    await load();
+    pickGroup(r.data.id);
+  };
+
+  // Conversations and groups together, the latest first.
   const q = find.trim().toLowerCase();
+  const items = useMemo(() => {
+    const dms = (list?.conversations ?? []).map((c) => ({
+      key: `dm-${c.person.id}`, kind: "dm", id: c.person.id, name: c.person.name, unread: c.unread,
+      at: c.last?.created_at, preview: `${c.last?.mine ? "You: " : ""}${c.last?.body || "Sent an attachment"}`,
+    }));
+    const groups = (list?.groups ?? []).map((g) => ({
+      key: `group-${g.group.id}`, kind: "group", id: g.group.id, name: g.group.name, unread: g.unread,
+      at: g.last?.created_at ?? g.created_at,
+      preview: g.last ? `${g.last.mine ? "You" : g.last.sender ?? "Someone"}: ${g.last.body}` : `${g.group.members} people`,
+    }));
+    return [...groups, ...dms]
+      .filter((x) => !q || x.name.toLowerCase().includes(q))
+      .sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")));
+  }, [list, q]);
   const people = useMemo(() => {
-    const talked = new Set(conversations.map((c) => c.person.id));
+    const talked = new Set((list?.conversations ?? []).map((c) => c.person.id));
     return (list?.people ?? [])
       .filter((p) => !q || p.name.toLowerCase().includes(q))
-      .sort((a, b) => Number(talked.has(b.id)) - Number(talked.has(a.id)) || a.name.localeCompare(b.name));
-  }, [list, conversations, q]);
-  const shown = q ? conversations.filter((c) => c.person.name.toLowerCase().includes(q)) : conversations;
+      .sort((a, b) => (mode === "new" ? Number(talked.has(b.id)) - Number(talked.has(a.id)) : 0) || a.name.localeCompare(b.name));
+  }, [list, q, mode]);
+
+  const toggle = (id) => setMembers((ms) => (ms.includes(id) ? ms.filter((x) => x !== id) : [...ms, id]));
+  const nameOf = (id) => list?.people?.find((p) => p.id === id)?.name ?? "";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-chat-window
-        className="h-[min(88svh,52rem)] gap-0 px-0 pt-0 sm:max-w-5xl overflow-hidden">
+      <DialogContent data-chat-window className="h-[min(88svh,52rem)] gap-0 overflow-hidden px-0 pt-0 sm:max-w-5xl">
         <DialogTitle className="sr-only">Chat</DialogTitle>
-        <DialogDescription className="sr-only">Your conversations</DialogDescription>
+        <DialogDescription className="sr-only">Your conversations and group chats</DialogDescription>
         <div className="flex min-h-0 flex-1">
           {/* The conversations (on a phone: until one is picked). */}
           <aside className={cn("flex min-h-0 w-full flex-col border-r border-[var(--panel-border)] sm:w-80 sm:shrink-0", picked && "hidden sm:flex")}>
             <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4 pr-12 sm:pr-4">
-              <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-                <MessageSquare className="size-4 text-primary" /> Chat
-              </h2>
-              <Button size="sm" variant={starting ? "secondary" : "outline"} data-chat-new
-                onClick={() => { setStarting((s) => !s); setFind(""); }}>
-                <Plus className="size-3.5" /> New chat
-              </Button>
+              {mode === "list" ? (
+                <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                  <MessageSquare className="size-4 text-primary" /> Chat
+                </h2>
+              ) : (
+                <button type="button" onClick={reset} data-chat-back
+                  className="flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-foreground">
+                  <ArrowLeft className="size-4" /> {mode === "group" ? "New group" : "New chat"}
+                </button>
+              )}
+              {list?.starts && mode === "list" ? (
+                <div className="flex gap-1.5">
+                  <Button size="sm" variant="outline" data-chat-new onClick={() => { setMode("new"); setFind(""); }}>
+                    <Plus className="size-3.5" /> Chat
+                  </Button>
+                  <Button size="sm" variant="outline" data-chat-new-group onClick={() => { setMode("group"); setFind(""); }}>
+                    <Users className="size-3.5" /> Group
+                  </Button>
+                </div>
+              ) : null}
             </div>
+
+            {mode === "group" ? (
+              <div className="space-y-2 px-4 pb-2">
+                <Input value={groupName} onChange={(e) => setGroupName(e.target.value)} maxLength={80} data-group-name-input
+                  placeholder="Group name" aria-label="Group name" className="h-8 text-sm" />
+                {members.length ? (
+                  <div className="flex flex-wrap gap-1" data-group-picked>
+                    {members.map((id) => (
+                      <button key={id} type="button" onClick={() => toggle(id)}
+                        className="cursor-pointer rounded-md bg-primary/12 px-1.5 py-0.5 text-[0.7rem] font-medium text-primary hover:bg-primary/20">
+                        {nameOf(id)} ×
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="px-4 pb-2">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input value={find} onChange={(e) => setFind(e.target.value)} className="h-8 pl-8 text-sm" data-chat-find
-                  placeholder={starting ? "Find someone" : "Search conversations"} aria-label={starting ? "Find someone" : "Search conversations"} />
+                  placeholder={mode === "list" ? "Search conversations" : "Find someone"} aria-label={mode === "list" ? "Search conversations" : "Find someone"} />
               </div>
             </div>
+
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
               {!list ? (
                 <p className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
-              ) : starting ? (
-                people.length ? people.map((p) => (
-                  <button key={p.id} type="button" data-chat-person={p.id} onClick={() => pick(p.id)}
-                    className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted">
-                    <Avatar name={p.name} className="size-8" />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
-                    <span className="text-[0.62rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">{p.role}</span>
-                  </button>
-                )) : <p className="px-3 py-6 text-sm text-muted-foreground">No one by that name.</p>
-              ) : shown.length ? shown.map((c) => (
-                <button key={c.person.id} type="button" data-chat-conversation={c.person.id} onClick={() => pick(c.person.id)}
+              ) : mode !== "list" ? (
+                people.length ? people.map((p) => {
+                  const on = members.includes(p.id);
+                  return (
+                    <button key={p.id} type="button" data-chat-person={p.id} aria-pressed={mode === "group" ? on : undefined}
+                      onClick={() => (mode === "group" ? toggle(p.id) : pickPerson(p.id))}
+                      className={cn("flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted", on && "bg-primary/8")}>
+                      <Avatar name={p.name} className="size-8" />
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+                      {mode === "group" ? (
+                        <span className={cn("flex size-4.5 items-center justify-center rounded border", on ? "border-primary bg-primary text-primary-foreground" : "border-[var(--panel-border)]")}>
+                          {on ? <Check className="size-3" /> : null}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                }) : <p className="px-3 py-6 text-sm text-muted-foreground">No one by that name.</p>
+              ) : items.length ? items.map((c) => (
+                <button key={c.key} type="button" onClick={() => (c.kind === "group" ? pickGroup(c.id) : pickPerson(c.id))}
+                  {...(c.kind === "group" ? { "data-chat-group": c.id } : { "data-chat-conversation": c.id })}
                   className={cn("flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted",
-                    picked === c.person.id && "bg-muted")}>
-                  <Avatar name={c.person.name} />
+                    picked?.kind === c.kind && picked?.id === c.id && "bg-muted")}>
+                  <Avatar name={c.name} group={c.kind === "group"} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className={cn("truncate text-sm", c.unread ? "font-semibold" : "font-medium")}>{c.person.name}</span>
-                      <span className="shrink-0 text-[0.68rem] text-muted-foreground">{when(c.last?.created_at)}</span>
+                      <span className={cn("truncate text-sm", c.unread ? "font-semibold" : "font-medium")}>{c.name}</span>
+                      <span className="shrink-0 text-[0.68rem] text-muted-foreground">{when(c.at)}</span>
                     </span>
                     <span className="flex items-center justify-between gap-2">
-                      <span className={cn("truncate text-xs", c.unread ? "text-foreground" : "text-muted-foreground")}>
-                        {c.last?.mine ? "You: " : ""}{c.last?.body || "Sent an attachment"}
-                      </span>
+                      <span className={cn("truncate text-xs", c.unread ? "text-foreground" : "text-muted-foreground")}>{c.preview}</span>
                       {c.unread ? (
                         <span data-chat-unread className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[0.6rem] font-bold text-primary-foreground">
                           {c.unread > 99 ? "99+" : c.unread}
@@ -146,25 +227,35 @@ export default function ChatWindow({ open, onOpenChange }) {
                 </button>
               )) : (
                 <p className="px-3 py-6 text-sm text-muted-foreground">
-                  {q ? "No conversation with that name." : "No conversations yet. Press New chat to start one."}
+                  {q ? "Nothing by that name." : list.starts ? "No conversations yet. Start one with Chat or Group." : "No conversations yet."}
                 </p>
               )}
             </div>
+
+            {mode === "group" ? (
+              <div className="border-t border-[var(--panel-border)] px-4 py-3">
+                <Button className="w-full" data-group-create disabled={creating || !groupName.trim() || members.length < 2} onClick={createGroup}>
+                  {creating ? <Loader2 className="size-4 animate-spin" /> : <Users className="size-4" />}
+                  {members.length < 2 ? "Pick at least two people" : `Make the group (${members.length + 1} people)`}
+                </Button>
+              </div>
+            ) : null}
           </aside>
 
           {/* The conversation. */}
           <section className={cn("min-h-0 min-w-0 flex-1 flex-col", picked ? "flex" : "hidden sm:flex")} data-chat-pane>
-            {chat ? (
+            {picked?.kind === "group" ? (
+              <GroupThread key={picked.id} groupId={picked.id} people={list?.people ?? []}
+                onBack={() => setPicked(null)}
+                onLeft={() => { setPicked(null); load(); }} />
+            ) : chat ? (
               <>
                 <header className="flex items-center gap-3 border-b border-[var(--panel-border)] px-4 py-3 pr-12">
                   <Button size="icon" variant="ghost" className="sm:hidden" aria-label="Back to the conversations" onClick={() => setPicked(null)}>
                     <ArrowLeft className="size-4" />
                   </Button>
                   <Avatar name={chat.person.name} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold" data-chat-with>{chat.person.name}</span>
-                    <span className="block text-[0.62rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">{chat.person.role}</span>
-                  </span>
+                  <span className="min-w-0 truncate text-sm font-semibold" data-chat-with>{chat.person.name}</span>
                 </header>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-2">
                   <NotificationThread key={chat.person.id}
@@ -173,7 +264,7 @@ export default function ChatWindow({ open, onOpenChange }) {
                     person={chat.person}
                     messages={chat.messages}
                     chatTo={chat.person.id}
-                    listClassName="h-[calc(min(88svh,52rem)-12rem)] min-h-40 overflow-y-auto px-1 py-4 sm:px-3" />
+                    listClassName={THREAD_HEIGHT} />
                 </div>
               </>
             ) : (
@@ -181,7 +272,7 @@ export default function ChatWindow({ open, onOpenChange }) {
                 {loading ? <Loader2 className="size-5 animate-spin" /> : (
                   <>
                     <MessageSquare className="size-8 text-primary/50" />
-                    <p>Pick a conversation, or press New chat to start one.</p>
+                    <p>Pick a conversation{list?.starts ? ", or start one with Chat or Group" : ""}.</p>
                   </>
                 )}
               </div>

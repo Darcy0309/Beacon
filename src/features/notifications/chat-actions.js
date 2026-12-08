@@ -19,14 +19,21 @@ export async function chatConversations() {
   const supabase = await createClient();
   const me = await currentAppUser(supabase);
   if (!me) return fail("You are signed out.");
-  const [{ data, error }, recipients] = await Promise.all([
+  // Only administrators and account managers start a conversation or a group (send_notification()'s rule); the
+  // others answer the ones they're in.
+  const starts = ["admin", "manager"].includes(me.role);
+  const [{ data, error }, groups, recipients] = await Promise.all([
     supabase.rpc("chat_conversations", { p_limit: 100 }),
-    getMessageRecipients(me).catch(() => ({ people: [] })),
+    supabase.rpc("chat_groups"),
+    starts ? getMessageRecipients(me).catch(() => ({ people: [] })) : { people: [] },
   ]);
   if (error) return fail(error);
   return ok({
-    conversations: (data ?? []).map((c) => ({ ...c, person: { ...c.person, initials: initialsOf(c.person.name) } })),
-    people: (recipients.people ?? []).filter((p) => p.id !== me.id),
+    // Names only, no roles (Dec 2026).
+    conversations: (data ?? []).map((c) => ({ ...c, person: { id: c.person.id, name: c.person.name, active: c.person.active, initials: initialsOf(c.person.name) } })),
+    groups: groups.data ?? [],
+    people: (recipients.people ?? []).filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name })),
+    starts,
   });
 }
 
@@ -38,7 +45,7 @@ export async function chatWith(personId) {
   if (error) return fail(error);
   if (!data) return fail("That person isn't there any more.");
   return ok({
-    person: { ...data.person, initials: initialsOf(data.person.name) },
+    person: { id: data.person.id, name: data.person.name, active: data.person.active, initials: initialsOf(data.person.name) },
     messages: data.messages ?? [],
     anchor: data.anchor ?? null,
     anchorUnread: Boolean(data.anchor_unread),
@@ -84,4 +91,36 @@ export async function sendChatMessage(formData) {
     .eq("sender_id", me.id).eq("user_id", Number(to)).eq("kind", "message").order("id", { ascending: false }).limit(1).maybeSingle();
   revalidatePath("/notifications");
   return ok({ message: row ? { ...row, mine: true, reactions: [] } : null });
+}
+
+/** A new group chat: its name and the people in it (besides the one making it). */
+export async function createChatGroup(formData) {
+  const name = String(formData.get("name") ?? "").trim();
+  const ids = formData.getAll("member").filter(isId).map(Number);
+  if (!name) return fail("Give the group a name");
+  if (ids.length < 2) return fail("Pick at least two people for a group");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("chat_group_create", { p_name: name, p_user_ids: ids });
+  if (error) return fail(error);
+  return ok({ id: data });
+}
+
+/** More people in a group: by whoever started it, or an administrator in it. */
+export async function addToChatGroup(groupId, personIds) {
+  if (!isId(groupId)) return fail("That group isn't there any more.");
+  const ids = (personIds ?? []).filter(isId).map(Number);
+  if (!ids.length) return fail("Pick someone to add");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("chat_group_add", { p_group: Number(groupId), p_user_ids: ids });
+  if (error) return fail(error);
+  return ok({ added: data });
+}
+
+/** Out of a group (the last one out: the group goes). */
+export async function leaveChatGroup(groupId) {
+  if (!isId(groupId)) return fail("That group isn't there any more.");
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("chat_group_leave", { p_group: Number(groupId) });
+  if (error) return fail(error);
+  return ok();
 }
