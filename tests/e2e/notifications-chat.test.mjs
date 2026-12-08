@@ -55,7 +55,7 @@ try {
   // The agent replies with Enter.
   await agent.fill('textarea[name="body"]', "chat-test On my way, sheets printed.");
   await agent.key("Enter");
-  check("reply appears in the conversation, marked Sent", await until(async () => { const x = await agent.text(); return x.includes("On my way, sheets printed.") && /·\s*Sent/.test(x); }));
+  check("reply appears in the conversation, marked sent with one tick", await until(async () => { const x = await agent.text(); return x.includes("On my way, sheets printed.") && (await agent.ev(`!!document.querySelector('[data-message-status="sent"] svg')`)); }));
   check("box cleared after sending", (await agent.ev(`document.querySelector('textarea[name="body"]').value`)) === "");
   const replyRow = sql(`select title || '|' || reply_to || '|' || kind from public.notifications where user_id=${MANAGER} and sender_id=${AGENT} and body='chat-test On my way, sheets printed.'`);
   check("reply stored for the manager, linked to the message", replyRow === `Re: Chat test: team meeting at 3|${msgId}|message`, replyRow);
@@ -74,7 +74,7 @@ try {
   await sleep(1500);
   const order = await mgr.ev(`[...document.querySelectorAll('[data-message]')].map((e) => e.dataset.message + ':' + e.innerText.split('\\n')[0]).join(' / ')`);
   check("conversation in order, both sides", /^mine:Chat test: team meeting at 3.*theirs:chat-test On my way/.test(order), order);
-  check("agent sees 'Seen' live once the manager opened it", await until(async () => /·\s*Seen/.test(await agent.text()), { timeout: 8000 }));
+  check("agent sees two ticks live once the manager opened it", await until(async () => agent.ev(`!!document.querySelector('[data-message-status="seen"][title="Seen"]')`), { timeout: 8000 }));
 
   // The manager answers; it arrives live on the agent's open page, without a pop-up.
   await mgr.fill('textarea[name="body"]', "chat-test Thanks — see you at 3.");

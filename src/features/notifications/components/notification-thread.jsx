@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Send, Loader2, MessageSquare, UserX, Reply, SmilePlus, Smile, X, ArrowUpRight } from "lucide-react";
+import { Send, Loader2, MessageSquare, UserX, Reply, SmilePlus, Smile, X, ArrowUpRight, Check, CheckCheck, Clock } from "lucide-react";
+import { useGrowingBox } from "@/lib/growing-box";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useMounted } from "@/components/shared/local-time";
@@ -81,6 +82,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
   const [pending, startTransition] = useTransition();
   const listRef = useRef(null);
   const boxRef = useRef(null);
+  useGrowingBox(boxRef, text, 192); // the reply box grows with what's written, to 12rem, then scrolls
   const marked = useRef(new Set());
   const first = person.name.split(" ")[0];
 
@@ -397,7 +399,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
                     ) : null}
                     <div className={cn("mt-1 px-1 text-[0.66rem] text-muted-foreground", m.mine && "text-right")}>
                       {mounted ? new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : " "}
-                      {m.mine ? (m.pending ? " · Sending…" : m.read_at ? " · Seen" : " · Sent") : null}
+                      {m.mine ? <Ticks status={m.pending ? "sending" : m.read_at ? "seen" : "sent"} /> : null}
                     </div>
                   </div>
                   {live ? (
@@ -463,7 +465,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
                 maxLength={MAX}
                 placeholder={`Reply to ${first}…`}
                 aria-label={`Reply to ${person.name}`}
-                className="max-h-48 min-h-12 resize-none text-[0.9375rem]"
+                className="max-h-48 min-h-12 resize-none overflow-y-auto text-[0.9375rem]"
               />
             ) : null}
             {!text.trim() ? (
@@ -488,5 +490,20 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * A message's state, as marks (Dec 2026, in place of "· Sent" and "· Seen"): a clock while it goes, one tick once
+ * sent, two in the brand's colour once read. The word on hover, and for a screen reader.
+ */
+export function Ticks({ status }) {
+  const label = status === "sending" ? "Sending" : status === "seen" ? "Seen" : "Sent";
+  const Icon = status === "sending" ? Clock : status === "seen" ? CheckCheck : Check;
+  return (
+    <span data-message-status={status} title={label} className={cn("ml-1 inline-flex translate-y-[0.1rem] items-center", status === "seen" ? "text-primary" : "text-muted-foreground")}>
+      <Icon className={status === "sending" ? "size-3" : "size-3.5"} strokeWidth={2.5} aria-hidden />
+      <span className="sr-only">{label}</span>
+    </span>
   );
 }

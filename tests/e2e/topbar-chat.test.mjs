@@ -60,11 +60,23 @@ try {
   check("New chat finds someone to write to", Boolean(await until(() => sean.ev(`!!document.querySelector('[data-chat-person="${AGENT}"]')`))));
   await sean.click(`[data-chat-person="${AGENT}"]`);
   check("…and opens a conversation with them", Boolean(await until(() => sean.ev(`document.querySelector('[data-chat-with]')?.textContent === ${JSON.stringify(AGENT_NAME)} && !!document.querySelector('[data-chat-window] textarea[name="body"]')`))));
+  const box = () => sean.ev(`(() => { const t = document.querySelector('[data-chat-window] textarea[name="body"]'); return { h: Math.round(t.getBoundingClientRect().height), scrolls: t.scrollHeight > t.clientHeight + 2 }; })()`);
+  const empty = await box();
+  await sean.fill('[data-chat-window] textarea[name="body"]', "dock-test a long one\n" + "more words on another line\n".repeat(4));
+  await sleep(100);
+  const longer = await box();
+  check("the reply box grows with a long message", longer.h > empty.h + 40 && !longer.scrolls, `${empty.h}px → ${longer.h}px`);
+  await sean.fill('[data-chat-window] textarea[name="body"]', "dock-test a very long one\n" + "more words on another line\n".repeat(30));
+  await sleep(100);
+  const longest = await box();
+  check("…up to 12rem, then it scrolls", longest.h <= 193 && longest.h >= longer.h && longest.scrolls, `${longest.h}px`);
   await sean.fill('[data-chat-window] textarea[name="body"]', "dock-test First one from the chat window");
   await sean.key("Enter");
   check("the first message goes as a direct message", Boolean(await until(() => sql(`select count(*) from public.notifications where user_id = ${AGENT} and sender_id = ${SEAN} and kind = 'message' and body = 'dock-test First one from the chat window'`) === "1")),
     earlier === "0" ? "" : `(they had ${earlier} messages before)`);
   check("…and shows in the conversation", Boolean(await until(() => sean.ev(`document.querySelector('[data-chat-window] [role=log]')?.innerText.includes('First one from the chat window')`))));
+  check("…and back to its size once sent", (await box()).h <= empty.h + 2);
+  check("…with one tick for sent", Boolean(await until(() => sean.ev(`!!document.querySelector('[data-chat-window] [data-message-status="sent"] svg')`))));
 
   section("The other side");
   const agent = await (await browser.newContext({ as: "agent@beacon.test" })).newPage({ width: 1440, height: 900 });
@@ -75,6 +87,7 @@ try {
   await agent.click(`[data-chat-conversation="${SEAN}"]`);
   check("opening it shows the message", Boolean(await until(() => agent.ev(`document.querySelector('[data-chat-window] [role=log]')?.innerText.includes('First one from the chat window')`))));
   check("…and reads it", Boolean(await until(() => sql(`select read_at is not null from public.notifications where user_id = ${AGENT} and body = 'dock-test First one from the chat window'`) === "t")));
+  check("…which the sender sees as two ticks, without reloading", Boolean(await until(() => sean.ev(`!!document.querySelector('[data-chat-window] [data-message-status="seen"]')`), { timeout: 8000 })));
   await agent.fill('[data-chat-window] textarea[name="body"]', "dock-test Got it, thanks");
   await agent.key("Enter");
   check("their answer goes as a reply", Boolean(await until(() => sql(`select count(*) from public.notifications where user_id = ${SEAN} and sender_id = ${AGENT} and reply_to is not null and body = 'dock-test Got it, thanks'`) === "1")));

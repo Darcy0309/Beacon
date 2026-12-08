@@ -16,6 +16,7 @@ import LinkedText from "@/components/shared/linked-text";
 import { initialsOf } from "@/lib/format";
 import { reach } from "@/lib/reach";
 import { cn } from "@/lib/utils";
+import { useGrowingBox } from "@/lib/growing-box";
 
 const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const day = (iso) => new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
@@ -37,6 +38,7 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
   const [gone, setGone] = useState(false);
   const listRef = useRef(null);
   const boxRef = useRef(null);
+  useGrowingBox(boxRef, text, 160); // grows with a long message, to 10rem, then scrolls
   const newest = useRef(0);
   const supabase = useRef(null);
   const pollRef = useRef(null);
@@ -224,7 +226,7 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
           </GifPicker>
         </div>
         <Textarea ref={boxRef} name="body" rows={1} value={text} maxLength={1000} aria-label="Message the group"
-          placeholder="Message the group" className="max-h-32 min-h-10 flex-1 resize-none"
+          placeholder="Message the group" className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         <Button type="submit" size="icon" disabled={!text.trim() || sending} aria-label="Send">
