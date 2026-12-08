@@ -1,6 +1,5 @@
 /**
- * The phone and chat button at the bottom right (Dec 2026, in place of the top bar's phone button): a thin strip on
- * the right edge until the pointer comes to it, then the button; pointing at the button
+ * The phone and chat button at the bottom right (Dec 2026, in place of the top bar's phone button): pointing at it
  * puts it away and brings out a phone and a chat icon round it; the chat opens every conversation in a large window,
  * where a new one can be started and an old one answered.
  *
@@ -27,11 +26,9 @@ clear();
 const opacity = (page, sel) => page.ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); return el ? Number(getComputedStyle(el).opacity) : -1; })()`);
 const centre = (page, sel) => page.ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
 
-// The strip, then the button, then its icons: as a person points their way to them.
+// The button, then its icons.
 const reveal = async (page) => {
-  await page.hover("[data-quick-strip]");
-  await until(async () => (await opacity(page, "[data-quick-dock]")) > 0.95);
-  await sleep(300); // the button settles where it comes out
+  await until(() => page.ev(`!!document.querySelector('[data-quick-button]')`));
   await page.hover("[data-quick-button]");
   return until(async () => (await opacity(page, "[data-quick=chat]")) > 0.95);
 };
@@ -42,15 +39,10 @@ try {
   await sean.go("/", 5000);
 
   section("The button at the bottom right");
-  check("only a thin strip on the right edge to begin with", Boolean(await until(() => sean.ev(`(() => { const r = document.querySelector('[data-quick-strip] > span')?.getBoundingClientRect();
-    return r && r.width <= 6 && r.right >= innerWidth - 1 && r.bottom > innerHeight - 80; })()`), { timeout: 10000 }))
-    && (await opacity(sean, "[data-quick-dock]")) < 0.05, `dock opacity ${await opacity(sean, "[data-quick-dock]")}`);
-  check("…its icons put away too", (await opacity(sean, "[data-quick=phone]")) < 0.1 && (await opacity(sean, "[data-quick=chat]")) < 0.1);
-  await sean.hover("[data-quick-strip]");
-  check("pointing at the strip brings the button out", Boolean(await until(async () => (await opacity(sean, "[data-quick-dock]")) > 0.95 && (await opacity(sean, "[data-quick-strip]")) < 0.05)));
-  await sleep(400);
+  check("there, at the bottom right, in view", Boolean(await until(() => sean.ev(`(() => { const r = document.querySelector('[data-quick-button]')?.getBoundingClientRect();
+    return r && r.right > innerWidth - 40 && r.bottom > innerHeight - 40 && Number(getComputedStyle(document.querySelector('[data-quick-button]')).opacity) > 0.95; })()`), { timeout: 10000 })));
+  check("…its icons put away to begin with", (await opacity(sean, "[data-quick=phone]")) < 0.1 && (await opacity(sean, "[data-quick=chat]")) < 0.1);
   const button = await centre(sean, "[data-quick-button]");
-  check("…at the bottom right", button.x > 1440 - 80 && button.y > 900 - 80, JSON.stringify(button));
   await sean.hover("[data-quick-button]");
   check("pointing at it puts the button away", Boolean(await until(async () => (await opacity(sean, "[data-quick-button]")) < 0.05)));
   check("…and brings out the phone and the chat", Boolean(await until(async () => (await opacity(sean, "[data-quick=phone]")) > 0.95 && (await opacity(sean, "[data-quick=chat]")) > 0.95)));
@@ -61,8 +53,8 @@ try {
   check("…round it, on one circle: the phone to its left, the chat above", phoneAt.x < button.x - 40 && chatAt.y < button.y - 40
     && Math.abs(dist(phoneAt) - dist(chatAt)) < 4, JSON.stringify({ button, phoneAt, chatAt }));
   await sean.hover({ x: 400, y: 300 });
-  check("pointing away puts it all back, to the strip", Boolean(await until(async () => (await opacity(sean, "[data-quick=chat]")) < 0.1
-    && (await opacity(sean, "[data-quick-dock]")) < 0.05 && (await opacity(sean, "[data-quick-strip]")) > 0.95)));
+  check("pointing away puts them back", Boolean(await until(async () => (await opacity(sean, "[data-quick=chat]")) < 0.1
+    && (await opacity(sean, "[data-quick-button]")) > 0.95)));
 
   section("The chat window");
   await reveal(sean);
@@ -122,7 +114,7 @@ try {
   check("a message to the group", Boolean(await until(() => sql(`select count(*) from public.chat_group_messages where body = 'dock-test Hello team'`) === "1")));
   const mike = await (await browser.newContext({ as: "mike@beacon.test" })).newPage({ width: 1440, height: 900 });
   await mike.go("/", 5000);
-  check("someone in it sees a dot on the strip", Boolean(await until(() => mike.ev(`!!document.querySelector('[data-quick-unread]')`))));
+  check("someone in it sees a dot on the button", Boolean(await until(() => mike.ev(`!!document.querySelector('[data-quick-unread]')`))));
   await reveal(mike);
   await mike.mouseClick("[data-quick=chat]");
   const GROUP = sql("select id from public.chat_groups where name = 'Dock test team'");

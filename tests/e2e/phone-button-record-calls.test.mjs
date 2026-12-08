@@ -26,9 +26,6 @@ try {
   await admin.go("/", 5000);
   check("a phone at the bottom right", Boolean(await until(() => admin.ev(`!!document.querySelector('[data-quick-button]')`), { timeout: 10000 })));
   check("…and none in the top bar any more", await admin.ev(`!document.querySelector('[data-phone-button]')`));
-  await admin.hover("[data-quick-strip]");
-  await until(() => admin.ev(`getComputedStyle(document.querySelector('[data-quick-dock]')).opacity > 0.9`));
-  await sleep(300);
   await admin.hover("[data-quick-button]");
   await until(() => admin.ev(`getComputedStyle(document.querySelector('[data-quick=phone]')).opacity > 0.9`));
   await admin.mouseClick("[data-quick=phone]");
