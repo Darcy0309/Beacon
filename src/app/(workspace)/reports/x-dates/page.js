@@ -21,6 +21,7 @@ import { pageInfo, readListParams } from "@/lib/paging";
 import { mediumDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/server/session";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -38,12 +39,29 @@ export default async function XdatesReport({ searchParams }) {
   const isClient = me?.role === "client";
   // No DB dev / appointments choice any more (Sean, Nov 2026): the renewals are the appointment projects' (`appt`);
   // the Pipeline Report under them still has both kinds, with their pay.
-  const read = { ...readXdateFilters(sp), type: null };
-  const filters = isClient ? { ...read, companyId: null, repId: null, userIds: [] } : read;
+  const raw = { ...readXdateFilters(sp), type: null };
+  const supabase = await createClient();
+  const [options, mine, live] = await Promise.all([
+    getLookups(),
+    // Whether the signed-in one is a client's Sales Rep: the report starts on their clients (Sean, Dec 2026: "I need this
+    // to default to sales rep instead of all. So Mike and I will start off… only seeing… the accounts that we have").
+    isClient ? { count: 0 } : supabase.from("companies").select("id", { count: "exact", head: true }).eq("sales_rep_id", me?.id ?? 0),
+    // The projects' statuses, for the Status filter (Sean, Dec 2026: "add another filter for status, whether it's active,
+    // paused, closed, and the default would be active").
+    isClient ? { data: null } : supabase.from("projects").select("id, status_id").is("deleted_at", null),
+  ]);
+  const repDefault = !raw.repId && !raw.repAll && (mine.count ?? 0) > 0 ? me.id : null;
+  const activeId = options.projectStatuses.find((st) => st.name === "Active")?.id ?? null;
+  const statusId = raw.status === "all" ? null : raw.status ?? activeId;
+  const read = { ...raw, repId: raw.repId ?? repDefault };
+  const filters = isClient ? { ...read, companyId: null, repId: null, userIds: [], status: null } : read;
   // The campaign type counted (Campaign Types phase 4, ?ct=; ours, not a client's): Insurance to begin with. Its
   // clients' projects, within those chosen; the filters as chosen stay for the links and the title.
   const campaign = isClient ? null : await readCampaign(sp?.ct);
-  const inCampaign = await campaignProjects(campaign?.value);
+  const campaignIds = await campaignProjects(campaign?.value);
+  // The projects of the status chosen (none chosen, every status), within the campaign type's.
+  const ofStatus = !isClient && statusId ? (live.data ?? []).filter((p) => p.status_id === statusId).map((p) => p.id) : null;
+  const inCampaign = ofStatus ? (campaignIds ? campaignIds.filter((id) => ofStatus.includes(id)) : ofStatus) : campaignIds;
   const counted = inCampaign ? { ...filters, projectIds: filters.projectIds.length ? filters.projectIds.filter((id) => inCampaign.includes(id)) : inCampaign } : filters;
   // None left: no project at all, not every one.
   if (inCampaign && !counted.projectIds.length) counted.projectIds = [0];
@@ -53,8 +71,7 @@ export default async function XdatesReport({ searchParams }) {
   const list = readListParams(sp);
 
   const todayP = getBusinessToday();
-  const [options, data, names, today, tz, reps, managers, pipeline] = await Promise.all([
-    getLookups(),
+  const [data, names, today, tz, reps, managers, pipeline] = await Promise.all([
     getXdatesFiltered(appt),
     month === null ? null : getXdateMonthLeadsFiltered({ month, bucket, filters: appt, page: list.page, perPage: list.perPage }),
     todayP,
@@ -78,7 +95,8 @@ export default async function XdatesReport({ searchParams }) {
 
   // Links keep the filters, and open one month's names.
   const scoped = () => {
-    const p = filterParams(filters);
+    // The Sales Rep and status as asked (the defaults left out, to stay defaults).
+    const p = filterParams({ ...filters, repId: raw.repId, repAll: raw.repAll, status: raw.status });
     if (campaign?.param) p.set("ct", campaign.param);
     return p;
   };
@@ -106,8 +124,10 @@ export default async function XdatesReport({ searchParams }) {
         <Card>
           <SectionHeader label="Renewals by Month" icon={CalendarSearch} action={<CampaignPicker campaign={campaign} clears={["month", "bucket", "page"]} />} />
           {/* A client's people: their projects and the renewal months (Sean, Nov 2026). */}
-          <XdateFilterBar filters={{ ...appt, projectIds: filters.projectIds }} showClient={!isClient} showManagers={!isClient} showType={false}
-            options={{ companies: options.companies, projects: options.projects, reps, managers }} />
+          <XdateFilterBar filters={{ ...appt, projectIds: filters.projectIds, status: statusId ?? "all" }} showClient={!isClient} showManagers={!isClient} showType={false}
+            rep={isClient ? null : { value: filters.repId ? String(filters.repId) : "all", me: me?.id }}
+            statuses={isClient ? null : options.projectStatuses}
+            options={{ companies: options.companies, projects: ofStatus ? options.projects.filter((p) => ofStatus.includes(p.id)) : options.projects, reps, managers }} />
           <div className="p-5">
             <XdateMonths data={data} href={href} today={today} selected={month === null ? null : { month, bucket }} only={filters.months} />
           </div>

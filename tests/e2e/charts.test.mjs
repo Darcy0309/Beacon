@@ -56,9 +56,12 @@ try {
     check(`hovering ${name} shows its figures, and only those`, await until(async () => JSON.stringify(await open(admin)) === JSON.stringify([String(month)])), JSON.stringify(await open(admin)));
 
     const tip = await tipText(admin);
-    const row = await admin.ev(`[...document.querySelectorAll('tbody tr')].find((r) => r.cells[0]?.innerText.startsWith(${JSON.stringify(name)}))?.innerText.split('\\t').map((s) => s.trim())`);
-    // The table reads: month, total, off the list (the appointments among them; Sean, Nov 2026), appointments, viable left.
-    const [, total, off, appts, viable] = row ?? [];
+    // The table, months across (Sean, Dec 2026): the month's column of total, off the list (the appointments among them;
+    // Sean, Nov 2026), appointments, viable left.
+    const row = await admin.ev(`(() => { const t = document.querySelector('[data-xdate-table]'); if (!t) return null;
+      const col = [...t.querySelectorAll('thead th')].findIndex((th) => th.dataset.xdateMonth === ${JSON.stringify(String(month))});
+      return ['total', 'resolved', 'appointment', 'viable'].map((k) => t.querySelector('[data-xdate-row="' + k + '"]')?.cells[col]?.innerText.trim()); })()`);
+    const [total, off, appts, viable] = row ?? [];
     const value = (key) => tip?.lines.find((l) => l.key === key)?.text.match(/ ([\d,]+) \d+%$/)?.[1];
     check("the tooltip names the month", tip?.title === name, tip?.title);
     check("…with the table's numbers", value("viable") === viable && value("off") === off && value("appointment") === appts && tip.total === `Total ${total}`,

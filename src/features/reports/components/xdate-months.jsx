@@ -45,13 +45,15 @@ const monthTips = (months) =>
 export default function XdateMonths({ data, href, selected, today, compact = false, only = null }) {
   const { months, undated } = data;
   // Renewal months picked (X-Dates filters; Sean, Oct 2026): the others faded on the chart, left out of the table and its totals.
-  const picked = only?.length ? new Set(only) : null;
+  const picked = only?.length && only.length < 12 ? new Set(only) : null;
   const counted = picked ? months.filter((m) => picked.has(m.month)) : months;
   const totals = picked
     ? Object.fromEntries(FIGURES.map((k) => [k, counted.reduce((n, m) => n + m[k], 0)]))
     : data.totals;
   const none = Object.fromEntries(FIGURES.map((k) => [k, 0]));
   const thisMonth = today ? Number(today.slice(5, 7)) : new Date().getMonth() + 1;
+  // The table's months: those counted, then the names with no renewal date (all months only).
+  const shown = [...counted, ...(undated.total && !picked ? [undated] : [])];
   const isOpen = (month, bucket) => selected?.month === month && (selected?.bucket ?? null) === bucket;
 
   const number = (m, bucket) => {
@@ -104,32 +106,33 @@ export default function XdateMonths({ data, href, selected, today, compact = fal
         }))}
       />
 
+      {/* Months across and the figures down, as the Pipeline by Month (Sean, Dec 2026: "the months laid out this way with
+          the information below it, it'll just be a smaller footprint"): the total first, then each month counted, then
+          names with no renewal date. */}
       {compact ? null : (
-        <Table>
+        <Table className="min-w-[56rem] text-sm" data-xdate-table>
           <TableHeader>
             <TableRow>
-              <TableHead>Renewal month</TableHead>
-              <TableHead className="text-right">Total</TableHead>
-              {COLUMNS.map((c) => <TableHead key={c.key} className="text-right">{c.label}</TableHead>)}
+              <TableHead className="w-40" />
+              <TableHead className="text-right font-bold text-foreground">{picked ? "These months" : "Total"}</TableHead>
+              {shown.map((m) => (
+                <TableHead key={m.month} className={cn("text-right", m.month === thisMonth && "text-primary", selected?.month === m.month && "bg-primary/5")}
+                  title={m.month === thisMonth ? "This month" : undefined} data-xdate-month={m.month}>
+                  {m.month === 0 ? "No date" : m.short}
+                </TableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {[...counted, ...(undated.total && !picked ? [undated] : [])].map((m) => (
-              <TableRow key={m.month} className={cn(selected?.month === m.month && "bg-primary/5")}>
-                <TableCell className={cn("font-medium", m.month === thisMonth && "text-primary")}>
-                  {m.label}{m.month === thisMonth ? <span className="ml-2 text-xs font-normal text-muted-foreground">this month</span> : null}
-                </TableCell>
-                <TableCell className="text-right">{number(m, null)}</TableCell>
-                {COLUMNS.map((c) => <TableCell key={c.key} className="text-right">{number(m, c.key)}</TableCell>)}
+            {[{ key: null, label: "Total" }, ...COLUMNS].map((c) => (
+              <TableRow key={c.key ?? "total"} data-xdate-row={c.key ?? "total"} className={cn(!c.key && "bg-muted/50")}>
+                <TableCell className={cn("whitespace-nowrap font-medium", !c.key && "font-bold text-foreground")}>{c.label}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">{(totals[c.key ?? "total"] + (picked ? none : undated)[c.key ?? "total"]).toLocaleString()}</TableCell>
+                {shown.map((m) => (
+                  <TableCell key={m.month} className={cn("text-right", selected?.month === m.month && "bg-primary/5")}>{number(m, c.key)}</TableCell>
+                ))}
               </TableRow>
             ))}
-            <TableRow className="border-t-2 font-semibold">
-              <TableCell>{picked ? "These months" : "All months"}</TableCell>
-              <TableCell className="text-right tabular-nums">{(totals.total + (picked ? none : undated).total).toLocaleString()}</TableCell>
-              {COLUMNS.map((c) => (
-                <TableCell key={c.key} className="text-right tabular-nums">{(totals[c.key] + (picked ? none : undated)[c.key]).toLocaleString()}</TableCell>
-              ))}
-            </TableRow>
           </TableBody>
         </Table>
       )}

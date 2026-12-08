@@ -30,6 +30,10 @@ export function readXdateFilters(sp) {
     months,
     companyId: id(sp?.client),
     repId: id(sp?.rep),
+    // "All" Sales Reps chosen (X-Dates by Month starts on the signed-in Sales Rep's; Sean, Dec 2026).
+    repAll: sp?.rep === "all",
+    // The projects' status: one, or "all" (X-Dates by Month starts on Active; Sean, Dec 2026).
+    status: sp?.status === "all" ? "all" : id(sp?.status),
     type: PROJECT_TYPES.some(([k]) => k === sp?.type) ? sp.type : null,
   };
 }
@@ -42,6 +46,8 @@ export function filterParams(f) {
   if (f.userIds?.length) p.set("managers", f.userIds.join(","));
   if (f.months?.length) p.set("months", f.months.length === 12 ? ALL_MONTHS : f.months.join(","));
   if (f.repId) p.set("rep", String(f.repId));
+  else if (f.repAll) p.set("rep", "all");
+  if (f.status) p.set("status", String(f.status));
   if (f.type) p.set("type", f.type);
   return p;
 }
