@@ -58,7 +58,7 @@ function Appt({ a, href, staff = null }) {
       <div className="hidden min-w-0 truncate text-sm text-muted-foreground lg:block" title={a.project} data-col="project">{a.project}</div>
       <div className="hidden min-w-0 truncate text-sm lg:block" title={a.agent} data-col="agent">{a.agent}</div>
       <div className="flex justify-end lg:justify-center" data-col="status">
-        <span className="inline-flex rounded-full border px-2.5 py-0.5 text-[0.62rem] font-bold uppercase tracking-[0.12em]"
+        <span className="inline-flex justify-center rounded-full border px-2.5 py-0.5 text-center text-[0.62rem] font-bold uppercase tracking-[0.12em]"
           style={{ borderColor: `color-mix(in srgb, ${tone} 45%, transparent)`, background: `color-mix(in srgb, ${tone} 8%, transparent)`, color: tone }}>
           {a.status}
         </span>
