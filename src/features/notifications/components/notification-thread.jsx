@@ -155,57 +155,53 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
     toEndRef.current?.();
   }, [messages.length]);
 
-  // Live: their new messages, receipts for yours, and reactions either way.
+  // Kept up to date by asking every few seconds while it is open and in view (Dec 2026: Realtime's database change
+  // feed, which did this, was the live database's heaviest load): their new messages, receipts for yours, and
+  // reactions either way.
+  const live = useRef([]);
+  live.current = messages;
   useEffect(() => {
     if (!me) return;
     const supabase = createClient();
-    let channel;
     let cancelled = false;
-    const react = (row, on) => {
-      if (!row?.message_id || !ids.current.has(row.message_id)) return;
-      setRx((r) => {
-        const list = r[row.message_id] ?? reactionsOf.current[row.message_id] ?? [];
-        const has = list.some((x) => x.emoji === row.emoji && x.user_id === row.user_id);
-        if (on === has) return r;
-        return { ...r, [row.message_id]: on ? [...list, { emoji: row.emoji, user_id: row.user_id }]
-          : list.filter((x) => !(x.emoji === row.emoji && x.user_id === row.user_id)) };
-      });
+    let busy = false;
+    const same = (a = [], b = []) => a.length === b.length && a.every((x) => b.some((y) => y.emoji === x.emoji && y.user_id === x.user_id));
+    const poll = async () => {
+      if (cancelled || busy || document.hidden) return;
+      busy = true;
+      try {
+        const shown = live.current.filter((m) => typeof m.id === "number");
+        const newest = shown.reduce((n, m) => Math.max(n, m.id), 0);
+        const unseen = shown.filter((m) => m.mine && !m.read_at).map((m) => m.id);
+        const recent = shown.slice(-200).map((m) => m.id);
+        const [theirs, receipts, reactions] = await Promise.all([
+          supabase.from("notifications").select("id, title, body, link, reply_to, read_at, created_at, quote_id, attachment")
+            .eq("user_id", me).eq("sender_id", person.id).eq("kind", "message").gt("id", newest).order("id").limit(50),
+          unseen.length ? supabase.from("notifications").select("id, read_at").in("id", unseen).not("read_at", "is", null) : { data: [] },
+          recent.length ? supabase.from("message_reactions").select("message_id, emoji, user_id").in("message_id", recent) : { data: [] },
+        ]);
+        if (cancelled) return;
+        if (theirs.data?.length) {
+          setExtra((xs) => [...xs, ...theirs.data.filter((n) => !xs.some((x) => x.id === n.id)).map((n) => ({ ...n, mine: false, reactions: [] }))]);
+        }
+        if (receipts.data?.length) setSeen((x) => ({ ...x, ...Object.fromEntries(receipts.data.map((n) => [n.id, n.read_at])) }));
+        if (!reactions.error) {
+          const now = Object.fromEntries(recent.map((id) => [id, []]));
+          for (const r of reactions.data ?? []) now[r.message_id]?.push({ emoji: r.emoji, user_id: r.user_id });
+          const changed = Object.entries(now).filter(([id, list]) => !same(list, reactionsOf.current[id]));
+          if (changed.length) setRx((r) => ({ ...r, ...Object.fromEntries(changed) }));
+        }
+      } finally {
+        busy = false;
+      }
     };
-    (async () => {
-      const { data: { session } = {} } = await supabase.auth.getSession();
-      if (cancelled) return;
-      if (session?.access_token) supabase.realtime.setAuth(session.access_token);
-      channel = supabase
-        .channel(`thread:${me}:${person.id}`)
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${me}` },
-          ({ new: n }) => {
-            if (n.kind !== "message" || n.sender_id !== person.id) return;
-            setExtra((xs) => [...xs, {
-              id: n.id, mine: false, title: n.title, body: n.body, link: n.link,
-              reply_to: n.reply_to, read_at: n.read_at, created_at: n.created_at,
-              quote_id: n.quote_id, attachment: n.attachment, reactions: [],
-            }]);
-          }
-        )
-        .on(
-          "postgres_changes",
-          { event: "UPDATE", schema: "public", table: "notifications", filter: `sender_id=eq.${me}` },
-          ({ new: n }) => {
-            if (n.user_id === person.id && n.read_at) setSeen((s) => ({ ...s, [n.id]: n.read_at }));
-          }
-        )
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_reactions" }, ({ new: r }) => react(r, true))
-        .on("postgres_changes", { event: "DELETE", schema: "public", table: "message_reactions" }, ({ old: r }) => react(r, false))
-        .subscribe();
-    })();
+    const timer = setInterval(poll, 4000);
     const onFocus = () => router.refresh();
     window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
+      clearInterval(timer);
       window.removeEventListener("focus", onFocus);
-      if (channel) supabase.removeChannel(channel);
     };
   }, [me, person.id, router]);
 

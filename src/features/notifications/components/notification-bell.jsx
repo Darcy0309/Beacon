@@ -19,7 +19,10 @@ import { cn } from "@/lib/utils";
 import { notificationText } from "@/features/notifications/voicemail";
 
 const SHOWN = 8;
-const POLL_MS = 60_000;
+// Asked, not pushed (Dec 2026: Realtime's database change feed was the live database's heaviest load, reading every
+// change an import made): anything new every few seconds, one small query; the whole list and count less often.
+const NEW_MS = 5_000;
+const POLL_MS = 20_000;
 const COLUMNS = "id, kind, sender_id, sender_name, title, body, link, read_at, created_at";
 // Hover intent: a pointer passing over the bell does not open it, and the
 // panel stays while the pointer crosses from the bell into it.
@@ -33,6 +36,9 @@ let lastCount = 0;
 // The desktop pop-ups still up, by notification id: kept across pages too,
 // so reading one after a page change still takes its pop-up down.
 const desktop = { current: new Map() };
+// The newest notification seen (read or not), and whose: those after it are new. Kept here too, so a page change or the
+// effect starting again doesn't skip what came in meanwhile.
+const seen = { me: null, id: null };
 
 function ago(iso) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -55,14 +61,16 @@ const formOf = (id) => {
 
 /**
  * The bell in the top bar. Loads the unread notifications straight from
- * Supabase (Row Level Security keeps it to the user's own inbox), listens on
- * Realtime so new ones arrive — and pop up — without a page load, and falls
- * back to refreshing on focus and every minute if the live connection drops.
+ * Supabase (Row Level Security keeps it to the user's own inbox), asks every
+ * few seconds for any newer than the last it saw, so new ones arrive — and
+ * pop up — without a page load; the list and count again every 20 seconds and
+ * on focus. (Realtime's change feed did this until Dec 2026: on the live
+ * database it was the heaviest load there was, worst while lists were imported.)
  *
  * Reading a notification anywhere — here, the inbox, its own page, another
  * tab — takes it off the bell's list and count and takes down its pop-up:
- * the database change arrives over Realtime, and same-tab readers also
- * announce it. The inbox (/notifications) keeps the read ones.
+ * same-tab readers announce it, and the next load finds it read. The inbox
+ * (/notifications) keeps the read ones.
  *
  * The panel opens on click, or when a mouse rests on the bell; one opened
  * by hovering closes when the pointer leaves, one opened by click stays
@@ -198,100 +206,112 @@ export default function NotificationBell() {
     [router, dismissPopup, setOpen]
   );
 
-  // First load, the live subscription, and the fallbacks.
+  // First load, then asking for anything new, and the fallbacks.
   useEffect(() => {
     if (!me) return;
-    let channel;
     let cancelled = false;
+    if (seen.me !== me) Object.assign(seen, { me, id: null });
+
+    // A new one: on the list and counted, its pop-up, chime and desktop pop-up.
+    const arrived = (n) => {
+      // Already reading the conversation it belongs to: the conversation marks
+      // it read and tells the bell, so it is never listed, popped up or counted.
+      if (n.kind === "message" && isActiveChat(n.sender_id)) return;
+      setItems((xs) => [n, ...xs.filter((x) => x.id !== n.id)].slice(0, SHOWN));
+      // The database has the true count; the live event only makes it show sooner.
+      reloadSoon();
+      // Count it, unless a load that ran moments before this event already did.
+      if (!known.current.has(n.id)) {
+        known.current.add(n.id);
+        setUnread((u) => u + 1);
+      }
+      // One pop-up per notification, however many times its event arrives.
+      if (announced.current.has(n.id)) return;
+      announced.current.add(n.id);
+      popups.current.set(n.id, Date.now());
+      // Heard, not only seen: one tab chimes (sound.js).
+      chimeOnce(n.id, n.kind, tabInFront());
+      // On the desktop, the system's own pop-up (desktop.js), in place of the in-app one (Dec 2026).
+      const shown = showDesktop(n, () => openItem(n));
+      if (shown) {
+        desktop.current.set(n.id, shown);
+        shown.onclose = () => desktop.current.delete(n.id);
+      }
+      if (onDesktop(shown)) {
+        popups.current.delete(n.id);
+        return;
+      }
+      // As it reads (a voicemail as the call missed: voicemail.js).
+      const text = notificationText(n);
+      toast(text.title, {
+        id: toastId(n.id),
+        description:
+          n.sender_name || text.body ? (
+            <>
+              {n.sender_name ? <span className="block font-medium">From {n.sender_name}</span> : null}
+              {text.body ? <span className="line-clamp-3">{text.body}</span> : null}
+            </>
+          ) : undefined,
+        icon: (() => {
+          const Icon = KIND_ICONS[n.kind] ?? Bell;
+          return <Icon className="size-4 text-primary" />;
+        })(),
+        action: { label: n.kind === "message" ? "Reply" : n.kind === "reminder" ? "Open lead" : "View", onClick: () => openItem(n) },
+        // A call-back reminder stays until it is dealt with, and every one does for someone who
+        // asked for that (Sean, Nov 2026); the rest fade after long enough to read them.
+        duration: n.kind === "reminder" || popupsStay() ? Infinity : POPUP_MS,
+        closeButton: true,
+        onDismiss: () => popups.current.delete(n.id),
+        onAutoClose: () => popups.current.delete(n.id),
+      });
+    };
+
+    const fresh = async () => {
+      if (cancelled) return;
+      if (seen.id === null) {
+        const { data, error } = await supabase.from("notifications").select("id").eq("user_id", me)
+          .order("id", { ascending: false }).limit(1);
+        if (!error && seen.id === null) seen.id = data?.[0]?.id ?? 0;
+        return;
+      }
+      // Pop-ups up for ones since read somewhere else (another tab, another device): taken down.
+      const up = [...new Set([...popups.current.keys(), ...desktop.current.keys()])];
+      const [{ data, error }, read] = await Promise.all([
+        supabase.from("notifications").select(COLUMNS).eq("user_id", me).gt("id", seen.id).order("id", { ascending: true }).limit(20),
+        up.length ? supabase.from("notifications").select("id").in("id", up).not("read_at", "is", null) : { data: [] },
+      ]);
+      if (cancelled) return;
+      if (read.data?.length) {
+        for (const { id } of read.data) dismissPopup(id);
+        setItems((xs) => xs.filter((x) => !read.data.some((r) => r.id === x.id)));
+        reloadSoon();
+      }
+      if (error || !data?.length) return;
+      if (data.at(-1).id <= seen.id) return; // another run of this got them first
+      seen.id = data.at(-1).id;
+      for (const n of data) if (!n.read_at) arrived(n);
+      // The database has the true count; the new ones only make it show sooner.
+      reloadSoon();
+    };
 
     (async () => {
+      await fresh();
       await load();
-      const { data: { session } = {} } = await supabase.auth.getSession();
-      if (cancelled) return;
-      if (session?.access_token) supabase.realtime.setAuth(session.access_token);
-      channel = supabase
-        .channel(`notifications:${me}`)
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${me}` },
-          ({ new: n }) => {
-            // Already reading the conversation it belongs to: the conversation marks
-            // it read and tells the bell, so it is never listed, popped up or counted.
-            if (n.kind === "message" && isActiveChat(n.sender_id)) return;
-            setItems((xs) => [n, ...xs.filter((x) => x.id !== n.id)].slice(0, SHOWN));
-            // The database has the true count; the live event only makes it show sooner.
-            reloadSoon();
-            // Count it, unless a load that ran moments before this event already did.
-            if (!known.current.has(n.id)) {
-              known.current.add(n.id);
-              setUnread((u) => u + 1);
-            }
-            // One pop-up per notification, however many times its event arrives.
-            if (announced.current.has(n.id)) return;
-            announced.current.add(n.id);
-            popups.current.set(n.id, Date.now());
-            // Heard, not only seen: one tab chimes (sound.js).
-            chimeOnce(n.id, n.kind, tabInFront());
-            // On the desktop, the system's own pop-up (desktop.js), in place of the in-app one (Dec 2026).
-            const shown = showDesktop(n, () => openItem(n));
-            if (shown) {
-              desktop.current.set(n.id, shown);
-              shown.onclose = () => desktop.current.delete(n.id);
-            }
-            if (onDesktop(shown)) {
-              popups.current.delete(n.id);
-              return;
-            }
-            // As it reads (a voicemail as the call missed: voicemail.js).
-            const text = notificationText(n);
-            toast(text.title, {
-              id: toastId(n.id),
-              description:
-                n.sender_name || text.body ? (
-                  <>
-                    {n.sender_name ? <span className="block font-medium">From {n.sender_name}</span> : null}
-                    {text.body ? <span className="line-clamp-3">{text.body}</span> : null}
-                  </>
-                ) : undefined,
-              icon: (() => {
-                const Icon = KIND_ICONS[n.kind] ?? Bell;
-                return <Icon className="size-4 text-primary" />;
-              })(),
-              action: { label: n.kind === "message" ? "Reply" : n.kind === "reminder" ? "Open lead" : "View", onClick: () => openItem(n) },
-              // A call-back reminder stays until it is dealt with, and every one does for someone who
-              // asked for that (Sean, Nov 2026); the rest fade after long enough to read them.
-              duration: n.kind === "reminder" || popupsStay() ? Infinity : POPUP_MS,
-              closeButton: true,
-              onDismiss: () => popups.current.delete(n.id),
-              onAutoClose: () => popups.current.delete(n.id),
-            });
-          }
-        )
-        .on(
-          "postgres_changes",
-          { event: "UPDATE", schema: "public", table: "notifications", filter: `user_id=eq.${me}` },
-          ({ new: n }) => {
-            if (!n.read_at) return;
-            dismissPopup(n.id);
-            setItems((xs) => xs.filter((x) => x.id !== n.id));
-            reloadSoon(); // the count, and the next unread one to fill the list
-          }
-        )
-        .subscribe();
     })();
 
-    const onFocus = () => load();
+    const onFocus = () => { fresh(); load(); };
     const timerRef = reloadTimer;
     window.addEventListener("focus", onFocus);
     window.addEventListener(NOTIFICATIONS_CHANGED, onFocus);
+    const ask = setInterval(fresh, NEW_MS);
     const timer = setInterval(load, POLL_MS);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", onFocus);
       window.removeEventListener(NOTIFICATIONS_CHANGED, onFocus);
+      clearInterval(ask);
       clearInterval(timer);
       clearTimeout(timerRef.current);
-      if (channel) supabase.removeChannel(channel);
     };
   }, [me, supabase, load, reloadSoon, openItem, dismissPopup]);
 

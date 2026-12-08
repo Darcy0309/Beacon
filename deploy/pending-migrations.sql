@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-04: 48 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 49 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -4069,3 +4069,32 @@ revoke execute on function public.pipeline_report(int[], bigint[], bigint, text,
 grant execute on function public.pipeline_report(int[], bigint[], bigint, text, bigint, bigint[]) to authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270407100000_realtime_off.sql
+-- ==============================================================================================================
+
+-- Realtime's database change feed off (Dec 2026, the live database's own figures: its change-log poll was the heaviest
+-- load there was, 5.2 million runs and some seven hours of the database's time, worst while lists were imported, when
+-- every name, its details and its notes are changes to read). The bell and the conversations ask every few seconds
+-- instead (notification-bell.jsx, notification-thread.jsx), so no table needs to be published to it: each one taken
+-- out, whichever were (notifications and message_reactions here; any added since by hand too).
+--
+-- Safe to run more than once.
+
+do $$
+declare
+  t record;
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    return;
+  end if;
+  if (select puballtables from pg_publication where pubname = 'supabase_realtime') then
+    raise notice 'supabase_realtime publishes every table: turn it off under Database -> Publications';
+    return;
+  end if;
+  for t in select schemaname, tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' loop
+    execute format('alter publication supabase_realtime drop table %I.%I', t.schemaname, t.tablename);
+    raise notice 'realtime: % no longer published', t.tablename;
+  end loop;
+end $$;
