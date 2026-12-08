@@ -6,6 +6,7 @@ import Link from "@/components/shared/intent-link";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
+import TableHeadFollow from "@/components/ui/table-head-follow";
 
 // The columns, and how each sorts: text A–Z, figures high to low first (Sean: "owed (high/low), done %
 // (high/low), matches (high/low)").
@@ -163,6 +164,7 @@ export default function MatchTable({ rows, renewLabel }) {
             ))}
           </tbody>
         </table>
+        <TableHeadFollow />
         {rows.length === 0 ? <p className="p-5 text-sm text-muted-foreground">No active projects.</p>
           : shown.length === 0 ? <p className="p-5 text-sm text-muted-foreground">No projects match these filters.</p> : null}
       </div>

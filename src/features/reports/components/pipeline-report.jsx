@@ -6,6 +6,8 @@ import Link from "@/components/shared/intent-link";
 import TipLayer from "@/components/shared/tip-layer";
 import { MONTH_SHORT, STALE_DAYS, pipelineCsv, stale } from "@/lib/pipeline";
 import { cn } from "@/lib/utils";
+import TableHeadFollow from "@/components/ui/table-head-follow";
+import { TABLE_HEAD, TABLE_SCROLL } from "@/components/ui/table";
 
 const TH = "px-2 py-2 text-left text-[0.62rem] font-bold uppercase tracking-[0.1em] text-muted-foreground whitespace-nowrap";
 const TD = "px-2 py-2 align-top";
@@ -63,9 +65,9 @@ export default function PipelineReport({ rows, months, today, linkTo = "project"
         ) : null}
       </div>
       {rows.length ? (
-        <TipLayer tips={tips} className="overflow-x-auto">
+        <TipLayer tips={tips} className={TABLE_SCROLL} data-table-scroll>
           <table className="w-full min-w-[72rem] text-xs">
-            <thead>
+            <thead className={TABLE_HEAD} data-pipeline-head>
               <tr className="border-b border-[var(--panel-border)]">
                 <th className={TH}>Project</th><th className={TH}>TZ</th><th className={TH}>ST</th><th className={TH}>Manager</th>
                 <th className={TH}>Last appt set</th><th className={TH}>Last worked</th><th className={cn(TH, "text-right")} title="Their calls on it this month">Calls</th>
@@ -126,6 +128,7 @@ export default function PipelineReport({ rows, months, today, linkTo = "project"
               </tr>
             </tbody>
           </table>
+          <TableHeadFollow />
         </TipLayer>
       ) : (
         <p className="p-8 text-center text-sm text-muted-foreground">No names renewing in these months match these filters.</p>

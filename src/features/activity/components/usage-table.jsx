@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import ToneBadge from "@/components/shared/tone-badge";
 import { Select } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
+import TableHeadFollow from "@/components/ui/table-head-follow";
+import { TABLE_HEAD, TABLE_SCROLL } from "@/components/ui/table";
 
 const roleTone = { Administrator: "amber", Manager: "cyan", Agent: "violet", Client: "violet", "Agent (staff)": "emerald" };
 // The kinds of account, in this order (Sean, Nov 2026: "select Client, Agent, or Manager"). A client's agents are
@@ -69,9 +71,9 @@ export default function UsageTable({ rows }) {
           </label>
         ) : null}
       </div>
-      <div className="overflow-x-auto">
+      <div className={TABLE_SCROLL} data-table-scroll>
         <table className="w-full caption-bottom text-sm" data-usage-table>
-          <thead className="[&_tr]:border-b [&_tr]:border-[var(--panel-border)]">
+          <thead className={`${TABLE_HEAD} [&_tr]:border-b [&_tr]:border-[var(--panel-border)]`}>
             <tr>
               {["User", "Role", "Sign-ins this month", "Last 30 days", "Changes (30d)", "Last active"].map((h) => (
                 <th key={h} className="h-10 whitespace-nowrap px-4 text-left align-middle text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
@@ -113,6 +115,7 @@ export default function UsageTable({ rows }) {
             )}
           </tbody>
         </table>
+        <TableHeadFollow />
       </div>
     </>
   );

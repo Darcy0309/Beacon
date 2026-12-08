@@ -1,6 +1,8 @@
 import { Sunrise } from "lucide-react";
 import ToneBadge from "@/components/shared/tone-badge";
 import { MIN_CALLS, clockOf, lengthOf, pct, rateOf, slowStart } from "@/lib/best-times";
+import TableHeadFollow from "@/components/ui/table-head-follow";
+import { TABLE_HEAD, TABLE_SCROLL } from "@/components/ui/table";
 
 const n = (v) => Number(v ?? 0);
 const rateIn = (r, part) => rateOf({ calls: n(r[`${part}_calls`]), leads: n(r[`${part}_leads`]), appts: n(r[`${part}_appts`]) });
@@ -20,9 +22,9 @@ export default function EarlyStarts({ rows }) {
           When each manager starts, in the business&apos;s local time; what their calls before 9 AM bring in against their calls after; and how long from their first call of the day to their first lead.
         </p>
       </div>
-      <div className="overflow-x-auto">
+      <div className={TABLE_SCROLL} data-table-scroll>
         <table className="w-full min-w-[56rem] text-sm tabular-nums">
-          <thead>
+          <thead className={TABLE_HEAD}>
             <tr className="text-left text-[0.66rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">
               <th className="px-5 py-2">Manager</th>
               <th className="px-3 py-2 text-right">Days</th>
@@ -62,6 +64,7 @@ export default function EarlyStarts({ rows }) {
             })}
           </tbody>
         </table>
+        <TableHeadFollow />
         {rows.length === 0 ? <p className="px-5 py-4 text-sm text-muted-foreground">No calls in these days with these filters.</p> : null}
       </div>
       <p className="border-t border-[var(--panel-border)] px-5 py-2.5 text-xs text-muted-foreground">

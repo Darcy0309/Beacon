@@ -8,16 +8,20 @@ import TableHeadFollow from "@/components/ui/table-head-follow";
  * that box sets --table-max to its height. When the page scrolls the box up past the top bar, its headings follow it
  * down, under the bar (table-head-follow.jsx; Dec 2026).
  */
+/** The box and the header row's classes, for a table laid out by hand (<table>, not <Table>): its headings locked the same. */
+export const TABLE_SCROLL = "relative w-full overflow-x-auto md:max-h-[var(--table-max,calc(100svh-5rem))] md:overflow-y-auto print:max-h-none print:overflow-visible";
+export const TABLE_HEAD = "relative z-10 bg-card shadow-[0_1px_0_var(--panel-border)] md:sticky md:top-0 print:static print:transform-none";
+
 function Table({ className, ...props }) {
   return (
-    <div className="relative w-full overflow-x-auto md:max-h-[var(--table-max,calc(100svh-5rem))] md:overflow-y-auto print:max-h-none print:overflow-visible" data-table-scroll>
+    <div className={TABLE_SCROLL} data-table-scroll>
       <table className={cn("w-full caption-bottom text-sm", className)} {...props} />
       <TableHeadFollow />
     </div>
   );
 }
 function TableHeader({ className, ...props }) {
-  return <thead className={cn("relative z-10 bg-card shadow-[0_1px_0_var(--panel-border)] md:sticky md:top-0 print:static print:transform-none [&_tr]:border-b [&_tr]:border-[var(--panel-border)]", className)} {...props} />;
+  return <thead className={cn(TABLE_HEAD, "[&_tr]:border-b [&_tr]:border-[var(--panel-border)]", className)} {...props} />;
 }
 function TableBody({ className, ...props }) {
   return <tbody className={cn("[&_tr:last-child]:border-0", className)} {...props} />;

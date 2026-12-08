@@ -12,6 +12,8 @@ import { Field, formHelpers } from "@/components/ui/field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { failHeldDelivery, sendHeldDeliveries } from "@/features/delivery/hold-actions";
 import { reach } from "@/lib/reach";
+import TableHeadFollow from "@/components/ui/table-head-follow";
+import { TABLE_HEAD, TABLE_SCROLL } from "@/components/ui/table";
 
 const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: null };
 const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -104,9 +106,9 @@ export default function HeldDeliveries({ rows, summary }) {
       {rows.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-muted-foreground">Nothing waiting to go to clients.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className={TABLE_SCROLL} data-table-scroll>
           <table className="w-full min-w-[48rem] text-sm">
-            <thead>
+            <thead className={TABLE_HEAD}>
               <tr className="text-left text-[0.62rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">
                 <th className="w-10 px-5 py-2">
                   <input type="checkbox" aria-label="Choose all" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(ids))} className="size-4 accent-[var(--primary)]" />
@@ -142,6 +144,7 @@ export default function HeldDeliveries({ rows, summary }) {
               ))}
             </tbody>
           </table>
+          <TableHeadFollow />
         </div>
       )}
       <HoldBack item={holding} onClose={() => setHolding(null)} />

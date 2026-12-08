@@ -13,6 +13,8 @@ import { managerList } from "@/features/users/manager-actions";
 import { callLogHref } from "@/lib/call-log";
 import { MONTHS } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import TableHeadFollow from "@/components/ui/table-head-follow";
+import { TABLE_HEAD, TABLE_SCROLL } from "@/components/ui/table";
 
 /** A figure as it reads: hours from minutes ("12.5 h"), else a count. */
 const show = (metric, n) => (metric.hours ? `${(Math.round((n / 60) * 10) / 10).toLocaleString()} h` : Number(n).toLocaleString());
@@ -87,9 +89,9 @@ export default function ManagerBoard({ metrics, rows, periodLabel, days, params,
           </div>
         </div>
       </div>
-      <div className="overflow-x-auto">
+      <div className={TABLE_SCROLL} data-table-scroll>
         <table className="w-full min-w-[58rem] text-sm">
-          <thead>
+          <thead className={TABLE_HEAD}>
             <tr className="bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
               <th className="px-5 py-2.5 text-foreground">Employee</th>
               <th className="px-3 py-2.5">Region</th>
@@ -156,6 +158,7 @@ export default function ManagerBoard({ metrics, rows, periodLabel, days, params,
             })}
           </tbody>
         </table>
+        <TableHeadFollow />
         {shown.length === 0 ? <p className="px-5 py-8 text-center text-sm text-muted-foreground">{rows.length ? "No account managers match." : "No account managers yet."}</p> : null}
       </div>
 

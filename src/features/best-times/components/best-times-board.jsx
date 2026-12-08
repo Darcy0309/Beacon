@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { DAY_NAMES, MIN_CALLS, MODES, bestSpan, hourLabel, hourSpan, pct, rateOf, weekOf, windows } from "@/lib/best-times";
+import TableHeadFollow from "@/components/ui/table-head-follow";
+import { TABLE_HEAD, TABLE_SCROLL } from "@/components/ui/table";
 
 // The heat ramp, light to dark (theme-aware: the app's own accent, at rising strength).
 const STEPS = [8, 18, 32, 48, 66, 86];
@@ -129,9 +131,9 @@ export default function BestTimesBoard({ rows, byRows, by }) {
 
       <section className="rounded-xl border border-[var(--panel-border)] bg-card" data-best-breakdown={by}>
         <p className="border-b border-[var(--panel-border)] px-5 py-3 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">Best two hours on weekdays, by {BY_PHRASE[by]}</p>
-        <div className="overflow-x-auto">
+        <div className={TABLE_SCROLL} data-table-scroll>
           <table className="w-full min-w-[36rem] text-sm tabular-nums">
-            <thead>
+            <thead className={TABLE_HEAD}>
               <tr className="text-left text-[0.66rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">
                 <th className="px-5 py-2">{BY_TITLE[by]}</th><th className="px-5 py-2">Best two hours</th><th className="px-5 py-2 text-right">Calls</th><th className="px-5 py-2 text-right">Conversion</th><th className="px-5 py-2 text-right">Overall</th>
               </tr>
@@ -151,6 +153,7 @@ export default function BestTimesBoard({ rows, byRows, by }) {
               })}
             </tbody>
           </table>
+          <TableHeadFollow />
           {groups.length === 0 ? <p className="px-5 py-4 text-sm text-muted-foreground">No calls in these days with these filters.</p> : null}
         </div>
       </section>
