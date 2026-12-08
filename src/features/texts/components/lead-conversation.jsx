@@ -2,7 +2,7 @@
 
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlarmClock, AlertCircle, CircleDot, ClipboardCheck, MessageSquare, PhoneCall, PhoneIncoming, PhoneOutgoing, Send, X } from "lucide-react";
+import { AlarmClock, AlertCircle, CircleDot, ClipboardCheck, MessageSquare, PhoneCall, PhoneIncoming, PhoneOutgoing, Send, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/field";
@@ -238,7 +238,25 @@ function CallCard({ c, when, onChanged }) {
         {dial(c.from)} → {dial(c.to)}{c.by ? ` · ${c.by}` : ""}
       </p>
       {c.result ? <CallResult r={c.result} /> : null}
-      {c.recording ? (
+      {c.recording?.clientView ? (
+        // A client's people: what the call came to, not the recording or its transcript (Sean, Dec 2026).
+        c.recording.summary ? (
+          <div className="mt-2 rounded-lg border border-[var(--panel-border)] bg-muted/30 px-2.5 py-1.5 text-xs" data-conversation-summary>
+            <p className="flex items-center gap-1.5 font-semibold text-foreground"><Sparkles className="size-3.5 text-primary" aria-hidden /> AI summary</p>
+            {typeof c.recording.summary === "string" ? <p className="mt-1 whitespace-pre-line text-muted-foreground">{c.recording.summary}</p> : (
+              <div className="mt-1 text-muted-foreground">
+                {c.recording.summary.overview ? <p className="leading-relaxed">{c.recording.summary.overview}</p> : null}
+                {c.recording.summary.points?.length ? <ul className="mt-1 list-disc space-y-0.5 pl-4">{c.recording.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
+                {c.recording.summary.next_step ? <p className="mt-1"><span className="font-semibold text-foreground">Next step:</span> {c.recording.summary.next_step}</p> : null}
+              </div>
+            )}
+          </div>
+        ) : c.recording.summaryComing ? (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground" data-conversation-summary="coming">
+            <Sparkles className="size-3.5 text-primary" aria-hidden /> Its AI summary is being written: look again in a minute.
+          </p>
+        ) : null
+      ) : c.recording ? (
         c.recording.canPlay ? (
           <div data-conversation-recording>
             <RecordingPlayer src={`/api/phone/recordings/${c.recording.sid}`} seconds={c.recording.seconds} />

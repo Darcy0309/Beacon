@@ -4,6 +4,9 @@ import "server-only";
 import { apptWhen, cityState, colorFor, fullName, initialsOf, shortDate, shortName, timeAgo } from "@/lib/format";
 import { inner, leadsSource, one, paged, runPaged } from "@/lib/server/query-helpers";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getCurrentUser } from "@/lib/server/session";
+import { clientSeesAppointment } from "@/features/texts/conversation";
 import { sicLookup } from "@/lib/sic";
 
 const leadSelect = ({ status = false } = {}) => `
@@ -231,6 +234,76 @@ export async function getLeadCounts() {
   return { total: data?.total ?? 0, counts: data?.counts ?? {}, clients: data?.clients ?? 0 };
 }
 
+const CALL_COLS = "id, user_id, call_date, call_result, stage, user:users(first_name, last_name)";
+const EMAIL_COLS = "id, to_address, subject, body, status, error, created_at, attachments, direction, from_address, user:users(first_name, last_name)";
+const DELIVERY_COLS = "id, to_address, result, link_only, resent, status, error, created_at, user:users(first_name, last_name)";
+
+const callRow = (c, notes = null) => ({
+  id: c.id,
+  result: c.call_result ?? "Call",
+  notes,
+  when: timeAgo(c.call_date),
+  at: c.call_date,
+  userId: c.user_id,
+  by: fullName(one(c.user)) || "—",
+  stage: c.stage === "dbdev" ? "DBDev" : c.stage === "appt" ? "Appt" : null,
+});
+const deliveryRow = (d) => ({
+  id: d.id,
+  to: d.to_address,
+  result: d.result,
+  linkOnly: d.link_only,
+  resent: d.resent,
+  sent: d.status === "sent",
+  error: d.error,
+  at: d.created_at,
+  by: fullName(one(d.user)) || "—",
+});
+const emailRow = (e) => ({
+  id: e.id,
+  to: e.to_address,
+  subject: e.subject,
+  body: e.body,
+  sent: e.status === "sent",
+  error: e.error,
+  when: timeAgo(e.created_at),
+  at: e.created_at,
+  by: fullName(one(e.user)) || "—",
+  // A reply to one sent from the lead (Nov 2026): who it is from.
+  reply: e.direction === "in",
+  from: e.from_address ?? null,
+  // The files it carried (an email template's; Nov 2026).
+  attachments: e.attachments ?? [],
+});
+
+/**
+ * An appointment's history for the client's people (Sean, Dec 2026: "I want a client/agent to be able to see
+ * everything we did on an appointment so they don't have to ask us what has taken place… and they can't say they
+ * never received the appointment, confirmations, etc"): the calls logged on it (results, not the call notes), the
+ * lead sheet's deliveries, and the emails with its contact. Read past the database's staff-only rules, so only for
+ * a client's person on a lead with an appointment they're shown (conversation.js's clientSeesAppointment); null
+ * otherwise.
+ */
+export async function getClientLeadHistory(leadId) {
+  const me = await getCurrentUser();
+  if (me?.role !== "client") return null;
+  const supabase = await createClient();
+  const { data: lead } = await supabase.from("leads").select("id").eq("id", leadId).maybeSingle();
+  if (!lead || !(await clientSeesAppointment(supabase, lead.id))) return null;
+  const admin = createAdminClient();
+  if (!admin) return null;
+  const [calls, deliveries, emails] = await Promise.all([
+    admin.from("call_records").select(CALL_COLS).eq("lead_id", lead.id).order("call_date", { ascending: false }).limit(50),
+    admin.from("lead_deliveries").select(DELIVERY_COLS).eq("lead_id", lead.id).order("created_at", { ascending: false }).limit(30),
+    admin.from("lead_emails").select(EMAIL_COLS).eq("lead_id", lead.id).order("created_at", { ascending: false }).limit(30),
+  ]);
+  return {
+    calls: (calls.data ?? []).map((c) => callRow(c)),
+    deliveries: (deliveries.data ?? []).map(deliveryRow),
+    emails: (emails.data ?? []).map(emailRow),
+  };
+}
+
 /** Appointments, call history and the emails sent to its contact, for one lead. */
 export async function getLeadActivity(leadId) {
   const supabase = await createClient();
@@ -242,13 +315,13 @@ export async function getLeadActivity(leadId) {
       .order("appt_date", { ascending: false }),
     supabase
       .from("call_records")
-      .select("id, user_id, call_date, call_result, stage, user:users(first_name, last_name)")
+      .select(CALL_COLS)
       .eq("lead_id", leadId)
       .order("call_date", { ascending: false })
       .limit(20),
     supabase
       .from("lead_emails")
-      .select("id, to_address, subject, body, status, error, created_at, attachments, direction, from_address, user:users(first_name, last_name)")
+      .select(EMAIL_COLS)
       .eq("lead_id", leadId)
       .order("created_at", { ascending: false })
       .limit(30),
@@ -261,7 +334,7 @@ export async function getLeadActivity(leadId) {
       .limit(20),
     supabase
       .from("lead_deliveries")
-      .select("id, to_address, result, link_only, resent, status, error, created_at, user:users(first_name, last_name)")
+      .select(DELIVERY_COLS)
       .eq("lead_id", leadId)
       .order("created_at", { ascending: false })
       .limit(30),
@@ -291,16 +364,7 @@ export async function getLeadActivity(leadId) {
       // Its latest reminder text: when, how it went, and who sent it by hand (none: the scheduled one).
       reminder: lastReminder.has(a.id) ? (({ created_at, status, user, to_number }) => ({ at: created_at, status, by: fullName(one(user)) || null, to: to_number }))(lastReminder.get(a.id)) : null,
     })),
-    calls: (calls.data ?? []).map((c) => ({
-      id: c.id,
-      result: c.call_result ?? "Call",
-      notes: notesOf.get(c.id) ?? null,
-      when: timeAgo(c.call_date),
-      at: c.call_date,
-      userId: c.user_id,
-      by: fullName(one(c.user)) || "—",
-      stage: c.stage === "dbdev" ? "DBDev" : c.stage === "appt" ? "Appt" : null,
-    })),
+    calls: (calls.data ?? []).map((c) => callRow(c, notesOf.get(c.id))),
     reminders: (reminders.data ?? []).map((m) => ({
       id: m.id,
       userId: m.user_id,
@@ -311,33 +375,8 @@ export async function getLeadActivity(leadId) {
       sent: Boolean(m.sent_at),
       by: fullName(one(m.user)) || "—",
     })),
-    deliveries: (deliveries.data ?? []).map((d) => ({
-      id: d.id,
-      to: d.to_address,
-      result: d.result,
-      linkOnly: d.link_only,
-      resent: d.resent,
-      sent: d.status === "sent",
-      error: d.error,
-      at: d.created_at,
-      by: fullName(one(d.user)) || "—",
-    })),
-    emails: (emails.data ?? []).map((e) => ({
-      id: e.id,
-      to: e.to_address,
-      subject: e.subject,
-      body: e.body,
-      sent: e.status === "sent",
-      error: e.error,
-      when: timeAgo(e.created_at),
-      at: e.created_at,
-      by: fullName(one(e.user)) || "—",
-      // A reply to one sent from the lead (Nov 2026): who it is from.
-      reply: e.direction === "in",
-      from: e.from_address ?? null,
-      // The files it carried (an email template's; Nov 2026).
-      attachments: e.attachments ?? [],
-    })),
+    deliveries: (deliveries.data ?? []).map(deliveryRow),
+    emails: (emails.data ?? []).map(emailRow),
   };
 }
 

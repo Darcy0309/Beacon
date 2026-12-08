@@ -12,11 +12,14 @@ import { twilioConfig } from "@/lib/server/twilio";
 import { fullName } from "@/lib/format";
 import { leadTextNumbers } from "@/lib/texts";
 import { catchUpCallTranscripts } from "@/lib/server/call-transcripts";
+import { summarizeCall, summariesReady } from "@/lib/server/call-summaries";
 
 const NUMBERS = "id, phone, contact_name, contact_phone, contact_mobile, decision_maker, dm_phone, dm_mobile, contact2_name, contact2_phone, contact2_mobile";
 
 /**
- * { items, numbers, ourNumber } for a lead its viewer can see, or null (not staff, or not theirs to see).
+ * { items, numbers, ourNumber } for a lead its viewer can see, or null (not staff, or not theirs to see). A client's
+ * people too, on a lead with an appointment of theirs (Sean, Dec 2026: "all same info available like managers, but
+ * without the recordings or transcript"): its calls with their AI summaries, and its texts, to read.
  * items: { key, kind: "call" | "text", dir: "out" | "in", at, ... }:
  *   a call: { seconds, answered, userId, by, them, from, to, recording: { sid, seconds, canPlay, transcript } | null }
  *     transcript (only for whoever may play it): { status: none|transcribing|done|failed, lines, error, summary } | null (Nov 2026)
@@ -24,10 +27,13 @@ const NUMBERS = "id, phone, contact_name, contact_phone, contact_mobile, decisio
  */
 export async function getLeadConversation(leadId) {
   const me = await getCurrentUser();
-  if (!["admin", "manager", "agent"].includes(me?.role)) return null;
+  const client = me?.role === "client";
+  if (!["admin", "manager", "agent"].includes(me?.role) && !client) return null;
   const supabase = await createClient();
   const { data: lead } = await supabase.from("leads").select(NUMBERS).eq("id", leadId).maybeSingle();
   if (!lead) return null;
+  // A client's: only an appointment's lead, one they're given (the database shows them only those).
+  if (client && !(await clientSeesAppointment(supabase, lead.id))) return null;
   const admin = createAdminClient();
   const numbers = leadTextNumbers(lead);
   const ourNumber = twilioConfig()?.callerId ?? null;
@@ -67,6 +73,8 @@ export async function getLeadConversation(leadId) {
   // Transcripts left waiting: looked at again once this is answered.
   const waiting = (recordings ?? []).filter((r) => r.transcript_status === "transcribing");
   if (waiting.length) after(() => catchUpCallTranscripts(admin, waiting).catch((err) => console.error("[conversation] catch-up", err?.message ?? err)));
+  // A client reads a call's AI summary, not its transcript: one not written yet is written now, for next time.
+  const unsummed = client && summariesReady() ? (recordings ?? []).filter((r) => r.transcript_status === "done" && r.transcript?.length && !r.summary).slice(0, 3) : [];
 
   const people = [...new Set([...calls.map((c) => c.userId), ...(texts ?? []).map((t) => t.user_id)].filter(Boolean))];
   const { data: users } = people.length ? await admin.from("users").select("id, first_name, last_name").in("id", people) : { data: [] };
@@ -76,6 +84,14 @@ export async function getLeadConversation(leadId) {
     ...calls.map((c) => {
       const rec = (recordings ?? []).find((r) => r.call_sid === c.recordedOn);
       const canPlay = Boolean(rec) && (me.role === "admin" || rec.user_id === me.id);
+      // A client's: no recording or transcript, only what the call came to (its AI summary).
+      const recording = !rec ? null : client
+        ? { seconds: rec.seconds, canPlay: false, clientView: true, summary: rec.summary ?? null, summaryComing: unsummed.includes(rec) }
+        : {
+          sid: rec.recording_sid, seconds: rec.seconds, canPlay,
+          // Every one that can be played has its transcript, or a way to ask for it ("none": never sent).
+          transcript: canPlay ? { status: rec.transcript_status ?? "none", lines: rec.transcript ?? [], error: rec.transcript_error, summary: rec.summary ?? null } : null,
+        };
       return {
         key: c.key, kind: "call", dir: c.dir, at: c.at, seconds: c.seconds, answered: c.answered, ended: c.ended,
         userId: c.userId,
@@ -83,11 +99,7 @@ export async function getLeadConversation(leadId) {
         them: lead.contact_name || null,
         from: c.dir === "out" ? ourNumber : c.number,
         to: c.dir === "out" ? c.number : ourNumber,
-        recording: rec ? {
-          sid: rec.recording_sid, seconds: rec.seconds, canPlay,
-          // Every one that can be played has its transcript, or a way to ask for it ("none": never sent).
-          transcript: canPlay ? { status: rec.transcript_status ?? "none", lines: rec.transcript ?? [], error: rec.transcript_error, summary: rec.summary ?? null } : null,
-        } : null,
+        recording,
       };
     }),
     ...(texts ?? []).map((t) => ({
@@ -96,6 +108,26 @@ export async function getLeadConversation(leadId) {
     })),
   ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
+  if (unsummed.length) {
+    after(async () => {
+      for (const rec of unsummed) {
+        const call = calls.find((c) => c.recordedOn === rec.call_sid);
+        const { summary, model, error } = await summarizeCall(rec.transcript, { ours: call?.userId ? nameOf(call.userId) : null, theirs: lead.contact_name || null });
+        if (error) { console.error("[conversation] summary", error); continue; }
+        await admin.from("phone_recordings").update({ summary, summary_at: new Date().toISOString(), summary_model: model }).eq("recording_sid", rec.recording_sid).is("summary", null);
+      }
+    });
+  }
+
   return { items, numbers, ourNumber };
+}
+
+/**
+ * Whether a client's person may see a lead's history: it has an appointment they're shown (one through QA and not
+ * invalid, on a project of theirs: the database decides).
+ */
+export async function clientSeesAppointment(supabase, leadId) {
+  const { data } = await supabase.from("appointments").select("id").eq("lead_id", leadId).limit(1);
+  return Boolean(data?.length);
 }
 

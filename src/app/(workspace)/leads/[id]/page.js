@@ -39,7 +39,7 @@ import { POLICY_LINES } from "@/lib/coverage";
 import { getEmailSender } from "@/features/email/queries";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getLead, getLeadActivity } from "@/features/leads/queries";
+import { getClientLeadHistory, getLead, getLeadActivity } from "@/features/leads/queries";
 import { getCallResults, getLatestAppointment, getNextOnList, getOpenAppointment, getWorkProject } from "@/features/work/queries";
 import { getCurrentUser } from "@/lib/server/session";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
@@ -260,12 +260,15 @@ export default async function LeadSheet({ params, searchParams }) {
       client ? getLeadAppointments(lead.id) : [],
       // Every update made to them: administrators and managers, and the client's own people (Sean, Oct 2026).
       seesInternal || client ? getLeadAppointmentUpdates(lead.id) : [],
-      // Its calls on the Lighthouse phone and its texts (Nov 2026): the staff's Conversation tab.
-      staff ? getLeadConversation(lead.id) : null,
+      // Its calls on the Lighthouse phone and its texts (Nov 2026): the staff's Conversation tab. A client's people's
+      // too on an appointment's lead, to read: AI summaries, not recordings (Sean, Dec 2026).
+      staff || client ? getLeadConversation(lead.id) : null,
       // Special Pay asked for on it (Sean, Nov 2026): the asker's, the Sales Rep's to decide, an administrator's.
       staff ? getLeadSpecialPay(lead.id, me) : [],
       // Its client's campaign type, laying out Business and Coverage, and the answers to its own fields (Nov 2026).
       getLeadCampaign(lead.id),
+      // An appointment's calls, deliveries and emails, for the client's people (Sean, Dec 2026).
+      client ? getClientLeadHistory(lead.id) : null,
     ]);
   });
   const [lead, activity, me, results, openAppt, latestAnyAppt, today, tz, rest] = await Promise.all([
@@ -282,7 +285,10 @@ export default async function LeadSheet({ params, searchParams }) {
   const seesInternal = ["admin", "manager"].includes(me?.role);
 
   const origin = publicOrigin(await headers());
-  const [list, listProject, inProject, sender, carriers, staffList, files, cargoTypes, info, hold, calendar, leadAppts, apptUpdates, conversation, specialPay, campaign] = rest;
+  const [list, listProject, inProject, sender, carriers, staffList, files, cargoTypes, info, hold, calendar, leadAppts, apptUpdates, conversation, specialPay, campaign, clientHistory] = rest;
+  // What was done on it: the staff's own reading, or the client's on an appointment's lead (Sean, Dec 2026).
+  const history = clientHistory ?? activity;
+  const showsHistory = staff || Boolean(clientHistory);
   // Campaign Types (Sean, Nov 2026): Insurance unless the client has another.
   const view = campaignView(campaign?.type);
   const custom = campaign?.custom ?? {};
@@ -377,7 +383,7 @@ export default async function LeadSheet({ params, searchParams }) {
 
   // The logged call results and the reminders set on the name: in the Conversation with its calls and texts.
   const log = [
-    ...activity.calls,
+    ...history.calls,
     ...activity.reminders.map((m) => ({ id: m.id, reminder: true, at: m.at, by: m.by, sent: m.sent, note: m.note, forWhen: stampIn(m.remindAt, m.timeZone, tz) })),
   ];
   const thread = conversationThread(conversation?.items, log);
@@ -818,7 +824,7 @@ export default async function LeadSheet({ params, searchParams }) {
                 count: thread.length,
                 content: (
                   <LeadConversation leadId={lead.id} initial={conversation?.items ?? []} log={log} numbers={conversation?.numbers ?? []}
-                    live={Boolean(conversation)} canText={canRecord} ready={Boolean(twilioConfig())} tz={tz} />
+                    live={staff && Boolean(conversation)} canText={canRecord} ready={Boolean(twilioConfig())} tz={tz} />
                 ),
               },
               {
@@ -900,26 +906,27 @@ export default async function LeadSheet({ params, searchParams }) {
                     ),
                   }]
                 : []),
-              ...(staff
+              ...(showsHistory
                 ? [{
                     id: "deliveries",
                     label: "Deliveries",
-                    count: activity.deliveries.length,
+                    count: history.deliveries.length,
                     content: (
                       <div>
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--panel-border)] px-4 py-2 text-xs text-muted-foreground">
                           <span>
-                            The lead sheet, emailed to the client when a call makes this a lead or an appointment
-                            {r.project?.id ? <> (to the project&apos;s delivery emails, and the producers ticked in Project Info)</> : null}.
+                            {client ? "The lead sheet as it was emailed to your office: when, to whom, and whether it went."
+                              : <>The lead sheet, emailed to the client when a call makes this a lead or an appointment
+                                {r.project?.id ? <> (to the project&apos;s delivery emails, and the producers ticked in Project Info)</> : null}.</>}
                           </span>
                           {canRecord ? <ResendButton leadId={lead.id} /> : null}
                         </div>
-                        {activity.deliveries.length ? (
+                        {history.deliveries.length ? (
                           <div className="overflow-x-auto">
                             <table className="w-full min-w-[40rem] text-sm">
                               <thead><tr><th className={TH}>Sent</th><th className={TH}>For</th><th className={TH}>To</th><th className={TH}>How</th><th className={TH}>Status</th></tr></thead>
                               <tbody className="divide-y divide-[var(--panel-border)]">
-                                {activity.deliveries.map((d) => (
+                                {history.deliveries.map((d) => (
                                   <tr key={d.id} data-delivery-row>
                                     <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{stamp(d.at)}</td>
                                     <td className={cn(TD, "whitespace-nowrap font-medium")}>{d.result}{d.resent ? <span className="block text-xs font-normal text-muted-foreground">sent again by {d.by}</span> : null}</td>
@@ -942,10 +949,10 @@ export default async function LeadSheet({ params, searchParams }) {
                   }, {
                     id: "emails",
                     label: "Emails",
-                    count: activity.emails.length,
+                    count: history.emails.length,
                     content: (
                       <div className="divide-y divide-[var(--panel-border)]">
-                        {activity.emails.map((e) => (
+                        {history.emails.map((e) => (
                           <details key={e.id} data-list-row data-email-row={e.reply ? "reply" : "sent"} className={cn("group px-4 py-2.5", e.reply && "bg-primary/[0.04]")}>
                             <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                               <div className="flex items-center justify-between gap-3 text-sm">
@@ -972,7 +979,7 @@ export default async function LeadSheet({ params, searchParams }) {
                             ) : null}
                           </details>
                         ))}
-                        {activity.emails.length === 0 && <Empty icon={Mail}>No emails yet.</Empty>}
+                        {history.emails.length === 0 && <Empty icon={Mail}>No emails yet.</Empty>}
                       </div>
                     ),
                   }]
