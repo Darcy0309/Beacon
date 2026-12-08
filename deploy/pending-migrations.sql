@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-04: 51 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-04: 52 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -4146,3 +4146,52 @@ end $$;
 drop index if exists public.leads_newest;
 drop index if exists public.leads_state_idx;
 drop index if exists public.leads_status_id_idx;
+
+-- ==============================================================================================================
+-- 20270410100000_speed_more.sql
+-- ==============================================================================================================
+
+-- More speed (Dec 2026, after live's Disk IO and slow pages, checked against Supabase's performance guidance):
+--
+--   appointments_lead_idx         the same index as appointments_lead_id_idx (lead_id), made twice: dropped
+--   call_records_user_date        (user_id, call_date): call_records_user_date_idx (user_id, call_date desc) serves
+--                                 the same reads either way round; every call written kept both up: dropped
+--   notifications_poll            (user_id, id): the bell asks every few seconds, on every open tab, for anything
+--                                 newer than the last it saw (20270407 took it off Realtime); straight to them
+--                                 rather than through everything someone was ever sent
+--   policies                      the last ones calling is_admin() / is_staff() / app_user_id() / app_company_id()
+--                                 bare, so once a row: as (select …), once a query, like every other table's
+--
+-- Safe to run more than once.
+
+drop index if exists public.appointments_lead_idx;
+drop index if exists public.call_records_user_date;
+
+create index if not exists notifications_poll on public.notifications (user_id, id);
+
+alter policy dashboard_layouts_read on public.dashboard_layouts
+  using ((user_id is null) or (user_id = (select public.app_user_id())) or (select public.is_admin()));
+alter policy dashboard_layouts_write on public.dashboard_layouts
+  using (((user_id is not null) and (user_id = (select public.app_user_id()))) or ((user_id is null) and (select public.is_admin())))
+  with check (((user_id is not null) and (user_id = (select public.app_user_id()))) or ((user_id is null) and (select public.is_admin())));
+
+alter policy email_templates_read on public.email_templates
+  using ((select public.is_admin()) or ((select public.is_staff()) and active));
+alter policy email_templates_write on public.email_templates
+  using ((select public.is_admin())) with check ((select public.is_admin()));
+
+alter policy list_request_links_staff on public.list_request_links
+  using ((select public.is_admin())) with check ((select public.is_admin()));
+
+alter policy list_requests_delete on public.list_requests
+  using ((select public.is_admin()));
+alter policy list_requests_insert on public.list_requests
+  with check ((select public.is_admin()) or ((source = 'client') and (company_id = (select public.app_company_id()))));
+alter policy list_requests_read on public.list_requests
+  using ((select public.is_admin()) or ((company_id is not null) and (company_id = (select public.app_company_id()))));
+alter policy list_requests_update on public.list_requests
+  using ((select public.is_admin()) or ((company_id = (select public.app_company_id())) and (status = 'new')))
+  with check ((select public.is_admin()) or ((company_id = (select public.app_company_id())) and (status = 'new')));
+
+alter policy list_sic_write on public.list_sic
+  using ((select public.is_admin())) with check ((select public.is_admin()));
