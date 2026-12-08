@@ -1,14 +1,14 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { PhoneForwarded, Trash2 } from "lucide-react";
+import { Loader2, PhoneForwarded, RefreshCw, Trash2 } from "lucide-react";
 import SectionHeader from "@/components/shared/section-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { DEFAULT_ATTENDANT_GREETING, LINE_KINDS, lineNumberLabel } from "@/lib/phone-lines";
-import { addPhoneLine, removePhoneLine, savePhoneLineSettings, updatePhoneLine } from "@/features/settings/phone-lines-actions";
+import { DEFAULT_ATTENDANT_GREETING, KIND_LABEL, LINE_KINDS, lineNumberLabel } from "@/lib/phone-lines";
+import { addPhoneLine, removePhoneLine, savePhoneLineSettings, twilioNumbers, updatePhoneLine } from "@/features/settings/phone-lines-actions";
 
 const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: null };
 const SELECT = "h-9 rounded-md border border-[var(--panel-border)] bg-transparent px-2 text-sm";
@@ -72,6 +72,56 @@ function LineRow({ line, staff }) {
 }
 
 /**
+ * What's in the Twilio account (Sean, Dec 2026: "Where can I pull a list of all of the #s we purchased?"): read from
+ * Twilio on asking, each number shown as listed here (and as what) or not, with Add to put it in the Add line row;
+ * then any line listed that Twilio doesn't have. Only reads Twilio.
+ */
+function TwilioNumbers({ onAdd }) {
+  const [res, setRes] = useState(null);
+  const [checking, startCheck] = useTransition();
+  const check = () => startCheck(async () => {
+    const r = await twilioNumbers();
+    if (r?.ok) setRes(r.data);
+    else { setRes(null); toast.error(r?.error ?? "Twilio couldn't be reached."); }
+  });
+  return (
+    <div className="border-t border-[var(--panel-border)] px-5 py-4" data-twilio-numbers>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          {res ? `${res.numbers.length} number${res.numbers.length === 1 ? "" : "s"} in Twilio, ${res.numbers.filter((n) => !n.kind).length} not listed here.`
+            : "See every number in the Twilio account, and which are listed here."}
+        </p>
+        <Button type="button" size="sm" variant="outline" onClick={check} disabled={checking} data-twilio-check>
+          {checking ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {res ? "Check again" : "Numbers in Twilio"}
+        </Button>
+      </div>
+      {res ? (
+        <div className="mt-3 space-y-1">
+          {res.numbers.map((n) => (
+            <div key={n.number} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-1.5 text-sm odd:bg-muted/30" data-twilio-number={n.number}>
+              <span className="w-32 font-semibold tabular-nums">{lineNumberLabel(n.number)}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                {n.name && n.name !== n.number ? n.name : ""}
+                {n.main ? <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">Calls go out from it by default</span> : null}
+                {!n.voice ? <span className="ml-2 text-xs">(no calls)</span> : null}
+              </span>
+              {n.kind ? <span className="text-xs text-muted-foreground" data-twilio-listed>Listed: {KIND_LABEL[n.kind]}</span>
+                : <Button type="button" size="sm" variant="ghost" onClick={() => onAdd(n.number)} data-twilio-add>Add</Button>}
+            </div>
+          ))}
+          {!res.numbers.length ? <p className="text-sm text-muted-foreground">No numbers in the Twilio account yet.</p> : null}
+          {res.missing.length ? (
+            <p className="pt-2 text-sm text-amber-600 dark:text-amber-400" data-twilio-missing>
+              Listed here but not in this Twilio account: {res.missing.map(lineNumberLabel).join(", ")}. Calls can&apos;t come in to or go out from {res.missing.length === 1 ? "it" : "them"}.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * Phone Lines (Sean, Nov 2026): the account's Twilio numbers and what each is for: the managers' line (the
  * "insurance office" greeting and extensions), a line that rings chosen people (Signature Marketing: Sean and
  * Mike), and local numbers managers' calls go out from by area code. Then the managers' line's greeting and who
@@ -89,6 +139,15 @@ export default function PhoneLinesSettings({ lines = [], staff = [], value = {} 
     if (saved.ok) toast.success("Managers' line saved");
     else if (saved.error) toast.error(saved.error);
   }, [saved]);
+  const numberRef = useRef(null);
+  // A number from Twilio, put in the Add line row to choose what it is for.
+  const addFromTwilio = (n) => {
+    const box = numberRef.current;
+    if (!box) return;
+    box.value = lineNumberLabel(n);
+    box.scrollIntoView({ block: "center", behavior: "smooth" });
+    box.focus();
+  };
   const counts = Object.fromEntries(LINE_KINDS.map(([k]) => [k, lines.filter((l) => l.kind === k).length]));
   return (
     <Card data-phone-lines-settings>
@@ -104,8 +163,10 @@ export default function PhoneLinesSettings({ lines = [], staff = [], value = {} 
           : <p className="px-5 py-4 text-sm text-muted-foreground" data-no-phone-lines>No lines yet: calls go out from, and come in to, the one Twilio number.</p>}
       </div>
 
+      <TwilioNumbers onAdd={addFromTwilio} />
+
       <form action={addAction} className="grid gap-3 border-t border-[var(--panel-border)] bg-muted/20 px-5 py-4 lg:grid-cols-[11rem_12rem_1fr_auto]" data-add-phone-line>
-        <Input name="number" inputMode="tel" aria-label="Number" aria-invalid={Boolean(added.fieldErrors?.number)} />
+        <Input ref={numberRef} name="number" inputMode="tel" aria-label="Number" aria-invalid={Boolean(added.fieldErrors?.number)} />
         <div className="space-y-2">
           <select name="kind" value={addKind} onChange={(e) => setAddKind(e.target.value)} className={`${SELECT} w-full`} aria-label="What the line is for">
             {LINE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}

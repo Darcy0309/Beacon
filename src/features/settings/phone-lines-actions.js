@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { currentAppUser, fail, logActivity, ok } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { KIND_LABEL, e164, lineNumberLabel } from "@/lib/phone-lines";
+import { twilioApi } from "@/lib/server/twilio";
 
 async function asAdmin() {
   const supabase = await createClient();
@@ -93,4 +94,37 @@ export async function savePhoneLineSettings(prevState, formData) {
   await logActivity(supabase, "settings.phone", { detail: `managers' line greeting ${greeting ? "set" : "the usual one"}; general voicemail to ${people.length || "the administrators"}`, userId: me.id });
   revalidatePath("/settings/[area]", "page");
   return ok(value);
+}
+
+/**
+ * The numbers in the Twilio account (Sean, Dec 2026: "Where can I pull a list of all of the #s we purchased?"), read
+ * from Twilio as they are now, beside the lines listed here: each number, its name in Twilio, whether it is listed
+ * (and as what), and whether it is the one calls go out from by default. Then the lines listed that Twilio doesn't
+ * have. Only reads Twilio; nothing there is changed.
+ */
+export async function twilioNumbers() {
+  const { supabase, me } = await asAdmin();
+  if (!me) return fail("Only an administrator sees the Twilio numbers.");
+  const accountSid = process.env.TWILIO_ACCOUNT_SID?.trim(), authToken = process.env.TWILIO_AUTH_TOKEN?.trim();
+  if (!accountSid || !authToken) return fail("Twilio isn't set up on this server yet.");
+  const found = [];
+  try {
+    let path = "/IncomingPhoneNumbers.json?PageSize=200";
+    for (let page = 0; path && page < 10; page++) {
+      const data = await twilioApi({ accountSid, authToken }, path);
+      for (const n of data.incoming_phone_numbers ?? []) found.push({ number: n.phone_number, name: n.friendly_name ?? null, voice: n.capabilities?.voice !== false, sms: n.capabilities?.sms === true });
+      // Twilio's next page, as a path under the account.
+      path = data.next_page_uri ? data.next_page_uri.replace(/^.*\/Accounts\/[^/]+/, "") : null;
+    }
+  } catch (e) {
+    return fail(e?.status === 401 ? "Twilio didn't accept this server's account keys." : `Twilio couldn't be reached: ${e?.message ?? e}`);
+  }
+  const { data: lines } = await supabase.from("phone_lines").select("number, kind");
+  const listed = new Map((lines ?? []).map((l) => [l.number, l.kind]));
+  const inTwilio = new Set(found.map((n) => n.number));
+  const callerId = e164(process.env.TWILIO_CALLER_ID ?? "");
+  return ok({
+    numbers: found.sort((a, b) => a.number.localeCompare(b.number)).map((n) => ({ ...n, kind: listed.get(n.number) ?? null, main: n.number === callerId })),
+    missing: [...listed.keys()].filter((n) => !inTwilio.has(n)).sort(),
+  });
 }
