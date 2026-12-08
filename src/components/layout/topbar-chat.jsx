@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import ChatWindow from "@/features/notifications/components/chat-window";
 import { NOTIFICATIONS_CHANGED } from "@/features/notifications/active-chat";
 import { useLive } from "@/features/notifications/live";
+import { useRole } from "@/components/layout/role-provider";
 
 /**
  * The phone and the chat in the top bar, one small button each (Sean, Dec 2026: the button at the bottom right that
@@ -31,6 +32,8 @@ export default function TopbarChat({ place = "right" }) {
 
 function Buttons() {
   const phone = usePhone();
+  const { user } = useRole();
+  const me = user?.id ?? null;
   const [open, setOpen] = useState(false);
 
   // Messages not read yet, direct and in groups: a count on the chat button of its own (Sean, Dec 2026), as the bell
@@ -44,7 +47,17 @@ function Buttons() {
     let cancelled = false;
     const ask = async () => {
       const { data, error } = await supabase.rpc("chat_unread");
-      if (!cancelled && !error && data) setUnread((Number(data.direct) || 0) + (Number(data.groups) || 0));
+      if (cancelled) return;
+      if (!error && data) {
+        setUnread((Number(data.direct) || 0) + (Number(data.groups) || 0));
+        return;
+      }
+      // Without chat_unread() (the code deployed before migration 20270415 is run, Dec 2026): the direct messages
+      // counted here, so the badge still shows; the groups join it once the migration is in.
+      if (!me) return;
+      const { count, error: countError } = await supabase.from("notifications").select("id", { count: "exact", head: true })
+        .eq("user_id", me).eq("kind", "message").is("read_at", null);
+      if (!cancelled && !countError) setUnread(count ?? 0);
     };
     askRef.current = ask;
     ask();
@@ -55,7 +68,7 @@ function Buttons() {
       askRef.current = null;
       events.forEach((e) => window.removeEventListener(e, ask));
     };
-  }, [open]);
+  }, [open, me]);
   useLive(["notification", "group", "read", "reconnected"], (event, p) => {
     if (event === "notification" && p.kind !== "message") return;
     askRef.current?.();
