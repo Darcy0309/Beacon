@@ -121,6 +121,40 @@ export async function clearProjectList(formData) {
   return ok({ names });
 }
 
+/**
+ * Clearing an appointment project's list (Sean, Dec 2026: "with warning that it will remove all leads from all tied
+ * projects"): what it would take, { projects: [{ id, name, names }], names, appointments }. Administrators.
+ */
+export async function clearApptListCounts(projectId) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("clear_appt_list_counts", { p_project_id: Number(projectId) });
+  if (error) return fail(error);
+  return ok({
+    projects: (data?.projects ?? []).map((p) => ({ id: Number(p.id), name: p.name, names: Number(p.names ?? 0) })),
+    names: Number(data?.names ?? 0),
+    appointments: Number(data?.appointments ?? 0),
+  });
+}
+
+/** Clear it: every name and appointment on it and on the DB dev projects tied to it. */
+export async function clearApptList(formData) {
+  const id = idFrom(formData, "project_id");
+  if (!id) return fail("Missing project.");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("clear_appt_list", { p_project_id: id });
+  if (timedOut(error)) return fail("Clearing the list took too long, so nothing was cleared. Try again in a minute.");
+  if (error) return fail(error);
+  const names = Number(data?.names ?? 0);
+  const appointments = Number(data?.appointments ?? 0);
+  if (names || appointments) {
+    await logActivity(supabase, "project.clear_list", { entity: "project", entityId: id,
+      detail: `${names} name${names === 1 ? "" : "s"} and ${appointments} appointment${appointments === 1 ? "" : "s"} cleared, with the projects tied to it` });
+  }
+  revalidatePath("/projects", "layout");
+  revalidatePath("/work", "layout");
+  return ok({ names, appointments });
+}
+
 /** "12 names moved" — what a re-share did, for the toast. */
 /**
  * A database error said plainly. Sharing out a big project's names can run past the database's time limit (Sean,

@@ -223,8 +223,9 @@ export default async function ProjectDetail({ params, searchParams }) {
                 {/* The program's next term (Oct 2026): a new lead project carrying the viable names on. */}
                 {admin && dbdev ? <RenewProject project={{ id: p.id, name: p.name }} team={team} staff={staff}
                   filters={{ q: list.q, ...list.filters, ...names }} filterLabel={filterLabel} /> : null}
-                {/* A list taken off, the project kept, for a new one (Sean, Dec 2026). */}
-                {admin && dbdev ? <ClearList project={{ id: p.id, name: p.name }} /> : null}
+                {/* A list taken off, the project kept, for a new one (Sean, Dec 2026); an appointment project's with
+                    the DB dev projects tied to it. */}
+                {admin && (dbdev || p.type === "APPT") ? <ClearList project={{ id: p.id, name: p.name }} appointments={p.type === "APPT"} /> : null}
                 {client ? null : <ProjectForm project={p.raw ? { ...p.raw, company: p.raw.company?.[0] ?? p.raw.company, type: p.raw.type?.[0] ?? p.raw.type, status: p.raw.status?.[0] ?? p.raw.status } : p} options={options}
                   funding={funding?.plan ?? null} canFund={admin && Boolean(funding)} />}
               </div>
