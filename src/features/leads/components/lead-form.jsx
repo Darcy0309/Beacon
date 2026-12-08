@@ -94,8 +94,15 @@ export default function LeadForm({ lead, options, trigger }) {
           )}
 
           <div className="-mr-1 grid min-h-0 grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+            {/* The project first, the first thing put in (Sean, Dec 2026). */}
+            <Field label="Project" error={fe("project_id")} className="sm:col-span-2">
+              <Select name="project_id" defaultValue={dv("project_id")} aria-invalid={invalid("project_id")} autoFocus={!isEdit}>
+                <option value="">—</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </Select>
+            </Field>
             <Field label="Company name" required error={fe("company_name")} className="sm:col-span-2">
-              <Input name="company_name" defaultValue={dv("company_name")} maxLength={120} required aria-invalid={invalid("company_name")} autoFocus />
+              <Input name="company_name" defaultValue={dv("company_name")} maxLength={120} required aria-invalid={invalid("company_name")} autoFocus={isEdit} />
             </Field>
 
             <Field label="Contact" error={fe("contact_name")}>
@@ -164,12 +171,6 @@ export default function LeadForm({ lead, options, trigger }) {
               <Input name="sic_code" defaultValue={dv("sic_code")} maxLength={12} aria-invalid={invalid("sic_code")} />
             </Field>
 
-            <Field label="Project" error={fe("project_id")}>
-              <Select name="project_id" defaultValue={dv("project_id")} aria-invalid={invalid("project_id")}>
-                <option value="">—</option>
-                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </Select>
-            </Field>
 
             <Field label="Assigned to" error={fe("assigned_user_id")}>
               <Select name="assigned_user_id" defaultValue={dv("assigned_user_id")} aria-invalid={invalid("assigned_user_id")}>

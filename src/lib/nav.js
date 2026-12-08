@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Target, CalendarDays, CalendarRange, Users, FolderKanban,
   UserCog, Building2, Combine, MessageSquareText, ClipboardCheck, Megaphone, FileText,
   Upload, BarChart3, BellRing, ShieldCheck, Settings, History, KeyRound, Database, Bell, PhoneCall, PhoneForwarded,
-  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Crown, Flame, PiggyBank } from "lucide-react";
+  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Crown, Flame, PiggyBank, UserPlus } from "lucide-react";
 
 export const ROLES = {
   admin: { label: "Administrator" },
@@ -67,6 +67,8 @@ export const navGroups = [
       { href: "/leads", label: "Leads", icon: Target, roles: ["admin", "agent"] },
       { href: "/appointments", label: "Appointments", icon: CalendarDays, roles: ALL },
       { href: "/calendar", label: "Calendar", icon: CalendarRange, roles: ALL },
+      // A referral added to any project, picked first (Sean, Dec 2026); the call list has it for its own project too.
+      { href: "/add-referral", label: "Add a Referral", icon: UserPlus, roles: ["admin", "manager"] },
       // A client's own profile sheet for each project, to keep up to date (staff read it on the lead sheet).
       { href: "/project-info", label: "Project Info", icon: ClipboardList, roles: ["client"] },
     ],

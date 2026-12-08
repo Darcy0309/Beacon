@@ -148,8 +148,9 @@ export async function createLead(prevState, formData) {
 
 /**
  * A referral (Sean, Dec 2026: "a prospect will give them a referral for another business and they can add the
- * record, they get paid for the new lead, and we bill the client for it"): a manager adds one name to a project
- * they work, from its call list. It goes on their own list there, as an imported name would, and is paid and
+ * record, they get paid for the new lead, and we bill the client for it"): a manager or administrator adds one name
+ * to a project, from its call list or from Workspace › Add a Referral (any project). It goes on their own list
+ * there, as an imported name would, and is paid and
  * billed as any other when they save Lead (or an Appointment) on it. Not when it is already on the client's
  * lists (the project, its appointment project and that one's other lead projects), nor on its removal list.
  */
@@ -161,14 +162,11 @@ export async function addReferral(prevState, formData) {
 
   const supabase = await createClient();
   const me = await currentAppUser(supabase);
-  if (!me || !["admin", "manager"].includes(me.role)) return fail("Only managers can add a referral.");
-  // One of the projects they work (My Projects), as its call list is.
-  const { data: mine, error: notMine } = await supabase.rpc("work_projects", { p_project_id: projectId });
-  if (notMine) return fail(notMine);
-  if (!(mine ?? []).some((p) => Number(p.id) === projectId)) return fail("That project isn't one of yours.");
-
+  if (!me || !["admin", "manager"].includes(me.role)) return fail("Only administrators and managers can add a referral.");
+  // Any project, not only one they work (Sean, Dec 2026: "as an Admin, I wouldn't have a project to be in… what if a
+  // manager has a referral to add, but they aren't assigned to that project"): Workspace › Add a Referral.
   const { data: project } = await supabase.from("projects")
-    .select("id, name, company_id, appt_project_id, company:companies(name), type:project_types(code)").eq("id", projectId).maybeSingle();
+    .select("id, name, company_id, appt_project_id, company:companies(name), type:project_types(code)").eq("id", projectId).is("deleted_at", null).maybeSingle();
   if (!project) return fail("That project no longer exists.");
   const one = (v) => (Array.isArray(v) ? v[0] : v);
   const lead = leadPayload(formData);
