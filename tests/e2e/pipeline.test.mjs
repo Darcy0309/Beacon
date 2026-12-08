@@ -80,11 +80,10 @@ try {
   check("…conversion: appointments of all (25%), pay $35 and $5, Sales Rep Mike P", cells[17] === "25%" && cells[14] === "$35" && cells[15] === "$5" && cells[16] === "Mike P", JSON.stringify(cells));
   check("…last appointment set, and a last call 12 days ago in red", /\d+\/\d+\/\d\d/.test(cells[4])
     && Boolean(await admin.ev(`document.querySelector('[data-pipeline-row="${P}-${SEAN}"]').dataset.stale`)), JSON.stringify(cells));
-  check("…the DB dev project, worked today, not red, its pay a lead's ($9)", !(await admin.ev(`document.querySelector('[data-pipeline-row="${Q}-${SEAN}"]')?.dataset.stale`))
-    && /\$9/.test(await rowText(admin, `${Q}-${SEAN}`)));
-  const qCells = await admin.ev(`[...document.querySelector('[data-pipeline-row="${Q}-${SEAN}"]').cells].map((c) => c.innerText.trim().replace(/\\s+/g, ' '))`);
-  check("…its Special Pay a lead at its goal, not a confirmation's", qCells[15] === "$1 at 5 leads", JSON.stringify(qCells));
-  check("the time zone: the project's own (PST), none when it has none (not the client's EST)", qCells[1] === "PST" && cells[1] === "—", `${qCells[1]} / ${cells[1]}`);
+  // Appointment projects only here (Sean, Dec 2026: "it's showing DBDev (lead) projects - it should only be showing Appt
+  // projects"); the DB dev project is on a manager's own Pipeline Report, below.
+  check("…no DB dev project", !(await rowText(admin, `${Q}-${SEAN}`)));
+  check("the time zone: none when the project has none (not the client's EST)", cells[1] === "—", cells[1]);
   const none = await admin.ev(`[...document.querySelector('[data-pipeline-row="${P}-null"]')?.cells ?? []].map((c) => c.innerText.trim())`);
   check("names no manager holds: a No manager row of their own (1 and 1; 1 appointment, 1 viable)", none[3] === "No manager" && none[7] === "1" && none[8] === "1"
     && none[10] === "2" && none[11] === "1" && none[13] === "1", JSON.stringify(none));
@@ -100,8 +99,6 @@ try {
     const r = t.getBoundingClientRect(); return { text: t.textContent, inWindow: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth }; })()`));
   check("…shared with one other manager: Rachel, on hover or focus, over the page", (await admin.ev(`document.querySelector('[data-pipeline-row="${P}-${SEAN}"] [data-shared]')?.dataset.shared`)) === "1"
     && /Rachel/.test(tip?.text ?? "") && tip.inWindow, JSON.stringify(tip));
-  check("…by manager, then the one last worked longest ago", await admin.ev(`(() => { const keys = [...document.querySelectorAll('[data-pipeline-row]')].map((r) => r.dataset.pipelineRow);
-    const a = keys.indexOf('${P}-${SEAN}'), b = keys.indexOf('${Q}-${SEAN}'); return a >= 0 && b > a; })()`));
   // The export: as the sample.
   await admin.ev(`window.__csv = null; const make = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (b) => { b.text().then((t) => { window.__csv = t; }); return make(b); };
@@ -110,8 +107,7 @@ try {
   const csv = ((await until(() => admin.ev("window.__csv"))) ?? "").replace(/^﻿/, "").split(/\r\n/);
   const MON = (m) => ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"][m - 1];
   check("Export CSV: the sample's columns, a row each", csv[0] === `projectname,TimeZone,ST,Manager,last appt set,LastWorked,Calls,${MON(M1)},${MON(M2)},${MON(month(3))},Total,Appts,OffTheList,ViableLeft,PAY,SpecialPay,SalesRep,Conv%,SharedWith`
-    && csv.some((l) => l.startsWith(`${TAG} Trucking_Appts,,AZ,Sean F,`) && l.includes(",6,2,0,8,2,1,5,$35,$5,Mike P,25%,Rachel C"))
-    && csv.some((l) => l.startsWith(`${TAG} Churches_DBDev,PST,NE,Sean F,`) && l.includes(",$9,$1,Mike P,")), JSON.stringify(csv.slice(0, 4)));
+    && csv.some((l) => l.startsWith(`${TAG} Trucking_Appts,,AZ,Sean F,`) && l.includes(",6,2,0,8,2,1,5,$35,$5,Mike P,25%,Rachel C")), JSON.stringify(csv.slice(0, 4)));
 
   section("Filtered");
   await admin.go(`/reports/x-dates?client=${company}&managers=${RACHEL}`, 6000);
@@ -119,7 +115,7 @@ try {
   check("by manager: Rachel's alone", Boolean(await rowText(admin, `${P}-${RACHEL}`)) && !(await rowText(admin, `${P}-${SEAN}`)));
   await admin.go(`/reports/x-dates?client=${company}&type=DBDV`, 6000);
   await when(admin, "!!document.querySelector('[data-pipeline-report]')");
-  check("an old link's DB dev choice set aside: the Pipeline Report keeps both kinds", Boolean(await rowText(admin, `${Q}-${SEAN}`)) && Boolean(await rowText(admin, `${P}-${SEAN}`)));
+  check("an old link's DB dev choice set aside: appointment projects still", !(await rowText(admin, `${Q}-${SEAN}`)) && Boolean(await rowText(admin, `${P}-${SEAN}`)));
   await admin.go(`/reports/x-dates?client=${company}&months=${M2}`, 6000);
   await when(admin, "!!document.querySelector('[data-pipeline-report]')");
   const m2 = await admin.ev(`[...document.querySelector('[data-pipeline-row="${P}-${SEAN}"]')?.cells ?? []].map((c) => c.innerText.trim())`);
@@ -127,13 +123,20 @@ try {
     && (await admin.ev(`document.querySelector('[data-month-column="${M2}"]')?.dataset.picked`)) === "true", JSON.stringify(m2));
   await admin.go(`/reports/x-dates?rep=${MIKE}&project=${P},${Q}`, 6000);
   await when(admin, "!!document.querySelector('[data-pipeline-report]')");
-  check("by Sales Rep and two projects at once", Boolean(await rowText(admin, `${P}-${SEAN}`)) && Boolean(await rowText(admin, `${Q}-${SEAN}`)));
+  check("by Sales Rep and two projects at once (the appointment project's)", Boolean(await rowText(admin, `${P}-${SEAN}`)) && !(await rowText(admin, `${Q}-${SEAN}`)));
 
   section("A manager's own Pipeline Report");
   const mgr = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 1600, height: 1100 });
   await mgr.go("/reports/pipeline", 7000);
   check("in their Data & Insights", Boolean(await when(mgr, "!!document.querySelector('aside nav a[href=\"/reports/pipeline\"]')")));
   await when(mgr, "!!document.querySelector('[data-pipeline-report]')");
+  check("both kinds here: the DB dev project, worked today, not red, its pay a lead's ($9)", Boolean(await rowText(mgr, `${Q}-${SEAN}`))
+    && !(await mgr.ev(`document.querySelector('[data-pipeline-row="${Q}-${SEAN}"]')?.dataset.stale`)) && /\$9/.test(await rowText(mgr, `${Q}-${SEAN}`)));
+  const qCells = await mgr.ev(`[...document.querySelector('[data-pipeline-row="${Q}-${SEAN}"]')?.cells ?? []].map((c) => c.innerText.trim().replace(/\\s+/g, ' '))`);
+  check("…its Special Pay a lead at its goal, not a confirmation's", qCells[15] === "$1 at 5 leads", JSON.stringify(qCells));
+  check("…its time zone the project's own (PST)", qCells[1] === "PST", qCells[1]);
+  check("…by manager, then the one last worked longest ago", await mgr.ev(`(() => { const keys = [...document.querySelectorAll('[data-pipeline-row]')].map((r) => r.dataset.pipelineRow);
+    const a = keys.indexOf('${P}-${SEAN}'), b = keys.indexOf('${Q}-${SEAN}'); return a >= 0 && b > a; })()`));
   // A short report: the months list still shows all twelve, scrolling to December.
   await mgr.mouseClick('[data-param-multi="months"] > button');
   const months = '[data-param-multi-list="months"]';

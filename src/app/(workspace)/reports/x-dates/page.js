@@ -38,7 +38,8 @@ export default async function XdatesReport({ searchParams }) {
   const me = await getCurrentUser();
   const isClient = me?.role === "client";
   // No DB dev / appointments choice any more (Sean, Nov 2026): the renewals are the appointment projects' (`appt`);
-  // the Pipeline Report under them still has both kinds, with their pay.
+  // the Pipeline Report under them too (Sean, Dec 2026: "it's showing DBDev (lead) projects - it should only be showing
+  // Appt projects").
   const raw = { ...readXdateFilters(sp), type: null };
   const supabase = await createClient();
   const [options, mine, live] = await Promise.all([
@@ -81,7 +82,7 @@ export default async function XdatesReport({ searchParams }) {
     // The Pipeline Report (Sean, Oct 2026): the filtered names by project and manager, for the months picked (the next three to begin with).
     isClient ? null : Promise.all([todayP, getBusinessTimeZone()]).then(([t, zone]) => {
       const months = pipelineMonths(filters.months, t);
-      return getPipelineReport({ filters: counted, months, timeZone: zone }).then((rows) => ({ rows, months }));
+      return getPipelineReport({ filters: appt, months, timeZone: zone }).then((rows) => ({ rows, months }));
     }),
   ]);
 
