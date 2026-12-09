@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Copy, KeyRound, Wand2 } from "lucide-react";
@@ -26,13 +26,17 @@ export default function TempPasswordForm({ user }) {
   const [temp, setTemp] = useState("");
   const router = useRouter();
   const { fe, invalid } = formHelpers(state, null);
+  const handled = useRef(null);
 
   // A fresh one each time it opens.
   useEffect(() => {
     if (open) setTemp(generateTempPassword());
   }, [open]);
 
+  // Each result is told once, however often this re-renders.
   useEffect(() => {
+    if (state === handled.current) return;
+    handled.current = state;
     if (state?.ok) {
       toast.success(`Temporary password set for ${state.data?.email}. Give it to them; they choose their own when they sign in.`,
         state.data?.emailed ? { description: state.data.emailed } : undefined);

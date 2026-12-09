@@ -47,6 +47,14 @@ export default function RowActions({
   const [formOpen, setFormOpen] = useState(null); // the key of the open extra form
   const [confirm, setConfirm] = useState(null); // 'delete' | 'reset' | null
   const [pending, startTransition] = useTransition();
+  // One setter per extra form, kept across renders: a form's "saved" effect
+  // depends on it, and a new one each render re-ran that effect, so its
+  // toast came back on every re-render (Sean's temporary password, Dec 2026).
+  const formSetters = useRef(new Map());
+  const setterFor = (key) => {
+    if (!formSetters.current.has(key)) formSetters.current.set(key, (o) => setFormOpen(o ? key : null));
+    return formSetters.current.get(key);
+  };
 
   // Dialogs opened from a menu item have no trigger of their own, so on
   // close Radix would drop focus on <body>. Send it back to the ⋯ button,
@@ -126,7 +134,7 @@ export default function RowActions({
         </RowEditContext.Provider>
       ) : null}
       {forms.map((f) => (
-        <RowEditContext.Provider key={f.key} value={{ open: formOpen === f.key, setOpen: (o) => setFormOpen(o ? f.key : null), returnFocus }}>
+        <RowEditContext.Provider key={f.key} value={{ open: formOpen === f.key, setOpen: setterFor(f.key), returnFocus }}>
           {f.element}
         </RowEditContext.Provider>
       ))}
