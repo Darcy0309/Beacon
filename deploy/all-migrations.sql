@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-09: 214 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 215 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -32758,3 +32758,14 @@ create index if not exists appointments_status_id_idx on public.appointments (st
 create index if not exists appointments_call_record_id_idx on public.appointments (call_record_id);
 create index if not exists leads_status_id_idx on public.leads (status_id);
 create index if not exists project_assignments_cl_user_idx on public.project_assignments (cl_user_id);
+
+-- ==============================================================================================================
+-- 20270418100000_notification_reads.sql
+-- ==============================================================================================================
+
+-- The bell's unread list: newest unread first, straight off an index of the unread ones in that order, in place of
+-- walking someone's whole inbox and skipping the read ones (3.7 ms -> 1.2 ms for 75,000 notifications, 6,600 unread).
+-- It also serves the unread count and chat_unread(), so the old unread index (user_id only) goes. Safe to re-run.
+create index if not exists notifications_unread_list on public.notifications (user_id, created_at desc, id desc)
+  where read_at is null;
+drop index if exists public.notifications_unread;
