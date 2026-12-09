@@ -11,8 +11,9 @@
  * still ask now and then while on screen: they change with every call, all day, and nothing there is urgent.
  *
  * A tab out of sight for a while lets the websocket go (an idle connection still holds a socket and memory on the
- * Realtime server), and takes it up again on coming back, reading afresh what it missed ("reconnected"). Desktop
- * pop-ups for a tab out of sight come by Web Push (desktop.js), not by this.
+ * Realtime server), and takes it up again on coming back, reading afresh what it missed ("reconnected"), but only in
+ * a browser where Web Push shows desktop pop-ups meanwhile (desktop.js pushCovers()). Without it the tab keeps
+ * listening, so its own desktop pop-up, chime and tab title still tell of a new one.
  *
  *   startLive(userId)          opened by <LiveFeed /> in the workspace, closed with it
  *   useLive(events, handler)   handler(event, payload) for those events, while mounted
@@ -20,6 +21,7 @@
 
 import { useEffect, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { pushCovers } from "@/features/notifications/desktop";
 
 // Out of sight this long: the websocket goes, until the tab is looked at again.
 const AWAY_MS = 5 * 60_000;
@@ -69,7 +71,8 @@ export function startLive(userId) {
   const onVisibility = () => {
     clearTimeout(state.hiddenTimer);
     if (document.hidden) {
-      state.hiddenTimer = setTimeout(() => close(state), AWAY_MS);
+      // Only when the push worker shows what comes meanwhile: otherwise nothing new would reach a tab out of sight.
+      state.hiddenTimer = setTimeout(() => { if (document.hidden && pushCovers()) close(state); }, AWAY_MS);
     } else if (!state.channel) {
       open(state);
     }

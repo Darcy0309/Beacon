@@ -133,6 +133,13 @@ export function showDesktop(n, onOpen) {
 }
 
 /**
+ * Whether this browser's push worker shows desktop pop-ups for tabs out of sight: subscribed, and allowed. Until it
+ * does, a tab out of sight keeps its live feed (live.js), or nothing new would reach it (Sean, Dec 2026: "make sure I
+ * see notifications when I'm not in this tab").
+ */
+export const pushCovers = () => push.active && desktopAllowed();
+
+/**
  * Whether a new notification goes to the desktop rather than the in-app pop-up: the tab's own pop-up (`shown`), or,
  * with nobody looking, the push worker's.
  */
@@ -338,13 +345,15 @@ const ASKED_KEY = "lighthouse:desktop-asked";
 /**
  * Offer, once per browser session, to turn desktop notifications on when
  * the browser has not been asked yet: a reminder in the corner of the
- * screen is easy to miss. `offer(turnOn)` shows the offer; returns whether it did.
+ * screen is easy to miss. With `again` (ms), offered again once that long has
+ * passed (each in-app pop-up asks). `offer(turnOn)` shows the offer; returns whether it did.
  */
-export function offerDesktopOnce(offer) {
+export function offerDesktopOnce(offer, { again = Infinity } = {}) {
   if (desktopPermission() !== "default" || store.get(OFF_KEY) === "1") return false;
   try {
-    if (window.sessionStorage.getItem(ASKED_KEY)) return false;
-    window.sessionStorage.setItem(ASKED_KEY, "1");
+    const at = Number(window.sessionStorage.getItem(ASKED_KEY) ?? NaN);
+    if (Number.isFinite(at) && Date.now() - at < again) return false;
+    window.sessionStorage.setItem(ASKED_KEY, String(Date.now()));
   } catch {
     return false;
   }

@@ -18,6 +18,7 @@ import { POPUP_MS, popupsStay, syncPopupsStay } from "@/features/notifications/p
 import { reach } from "@/lib/reach";
 import { cn } from "@/lib/utils";
 import { notificationText } from "@/features/notifications/voicemail";
+import { flashTab, setTabCount } from "@/features/notifications/tab-title";
 
 const SHOWN = 8;
 // Told, not asked (Dec 2026): the live feed's events (live.js, Realtime Broadcast), not a query every few seconds.
@@ -37,6 +38,16 @@ const desktop = { current: new Map() };
 // The newest notification seen (read or not), and whose: those after it are new. Kept here too, so a page change or the
 // effect starting again doesn't skip what came in meanwhile.
 const seen = { me: null, id: null };
+
+/** The offer to turn desktop notifications on (desktop.js offerDesktopOnce): up until answered or closed. */
+const offerDesktop = (turnOn) =>
+  toast("Get notifications on your desktop?", {
+    id: "offer-desktop",
+    description: "New notifications and call-back reminders pop up on your desktop, even when you're in another tab or window.",
+    action: { label: "Turn on", onClick: () => turnOn() },
+    duration: Infinity,
+    closeButton: true,
+  });
 
 function ago(iso) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -127,14 +138,7 @@ export default function NotificationBell() {
   // a reminder in the corner of the screen is easy to miss.
   useEffect(() => {
     if (!me) return;
-    const t = setTimeout(() => offerDesktopOnce((turnOn) =>
-      toast("Get notifications on your desktop?", {
-        id: "offer-desktop",
-        description: "New notifications and call-back reminders pop up on your desktop, even when you're in another window.",
-        action: { label: "Turn on", onClick: () => turnOn() },
-        duration: 20000,
-      })
-    ), 2500);
+    const t = setTimeout(() => offerDesktopOnce(offerDesktop), 2500);
     return () => clearTimeout(t);
   }, [me]);
 
@@ -186,7 +190,11 @@ export default function NotificationBell() {
     if (!loaded.current) return;
     if (unread > lastCount) setShake((n) => n + 1);
     lastCount = unread;
+    setTabCount(unread);
   }, [unread]);
+  useEffect(() => {
+    if (!me) setTabCount(0);
+  }, [me]);
 
   // "Mark all read" changes many rows at once; count again once they settle.
   const reloadSoon = useCallback(() => {
@@ -236,6 +244,8 @@ export default function NotificationBell() {
       popups.current.set(n.id, Date.now());
       // Heard, not only seen: one tab chimes (sound.js).
       chimeOnce(n.id, n.kind, tabInFront());
+      // Seen from another tab too: its title flashes until they look (tab-title.js).
+      flashTab(notificationText(n).title);
       // On the desktop, the system's own pop-up (desktop.js), in place of the in-app one (Dec 2026).
       const shown = showDesktop(n, () => openItem(n));
       if (shown) {
@@ -246,6 +256,8 @@ export default function NotificationBell() {
         popups.current.delete(n.id);
         return;
       }
+      // In Lighthouse only: offer the desktop ones again, at most every half hour, so the next isn't missed elsewhere.
+      offerDesktopOnce(offerDesktop, { again: 30 * 60_000 });
       // As it reads (a voicemail as the call missed: voicemail.js).
       const text = notificationText(n);
       toast(text.title, {

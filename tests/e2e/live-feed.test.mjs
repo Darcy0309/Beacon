@@ -1,7 +1,7 @@
 /**
  * The live feed (Dec 2026, migration 20270416, live.js): notifications told the moment they come, over Realtime's
- * websocket, in place of the bell asking every few seconds; a page left alone asks nothing; and a tab out of sight for
- * a while lets its websocket go, catching up when it's back.
+ * websocket, in place of the bell asking every few seconds; a page left alone asks nothing; and a tab out of sight
+ * still hears them (without Web Push to show them), with its title flashing and counting them.
  *
  * Puts back what it changed.
  *
@@ -41,19 +41,29 @@ try {
   const after = await asked(admin);
   check("a page left alone for 15 seconds asks the server nothing", after - before === 0, `${after - before} requests`);
 
-  section("A tab out of sight lets the websocket go");
+  section("A tab out of sight, in a browser without Web Push, keeps listening");
+  // Sean, Dec 2026: "make sure I see notifications when I'm not in this tab". Letting the websocket go is only for a
+  // browser whose push worker shows what comes meanwhile (desktop.js pushCovers()); this one has none.
   // Made to look hidden for longer than live.js waits, by its own clock: the timer pushed through.
   await admin.ev(`(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    Document.prototype.hasFocus = () => false;
     const real = window.setTimeout; window.setTimeout = (fn, ms, ...a) => real(fn, ms >= 60000 ? 50 : ms, ...a); document.dispatchEvent(new Event('visibilitychange')); window.setTimeout = real; })()`);
   await sleep(1500);
   const hid = await bellLabel();
   notify(`${TAG} while away`);
-  await sleep(2500);
-  const away = await bellLabel();
-  check("away: its websocket gone, so nothing comes to it", away === hid, `${hid} -> ${away}`);
-  await admin.ev(`(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); })()`);
-  const back = await until(async () => (await bellLabel()) !== away, { timeout: 6000 });
-  check("…and on coming back, joins again and catches up on what came meanwhile", Boolean(back), `${away} -> ${await bellLabel()}`);
+  const heard = await until(async () => (await bellLabel()) !== hid, { timeout: 4000 });
+  check("away: the bell still counts it at once", Boolean(heard), `${hid} -> ${await bellLabel()}`);
+  const title = () => admin.ev("document.title");
+  check("…the tab's title flashes it", Boolean(await until(async () => (await title()).includes(`${TAG} while away`), { timeout: 4000 })), await title());
+  const counted = await until(async () => /^\(\d+\+?\) /.test(await title()), { timeout: 4000 });
+  check("…and carries the unread count in between", Boolean(counted), await title());
+  await admin.ev(`(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    Document.prototype.hasFocus = () => true; window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); })()`);
+  await sleep(1500);
+  const after2 = [await title(), await title()];
+  await sleep(1300);
+  after2.push(await title());
+  check("back in the tab: the flashing stops, the count stays", after2.every((t) => /^\(\d+\+?\) /.test(t) && !t.startsWith("🔔")), after2.join(" / "));
 } finally {
   clear();
   browser.close();
