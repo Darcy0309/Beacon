@@ -118,3 +118,17 @@ async function callTranscripts(sids, viewer) {
   if (waiting.length) after(() => catchUpCallTranscripts(admin, waiting).catch((err) => console.error("[call log] catch-up", err?.message ?? err)));
   return out;
 }
+
+/**
+ * The local caller-ID lines and the company's own number, for Project Info's caller-ID badge on staff pages
+ * (Sean, Dec 2026: the badge said "262" while no 262 line was listed, and the call showed the company number).
+ * Null without Twilio.
+ */
+export async function getCallerIdLines() {
+  const { twilioConfig } = await import("@/lib/server/twilio");
+  const config = twilioConfig();
+  if (!config) return null;
+  const { data } = await (await createClient()).from("phone_lines").select("*").eq("kind", "local");
+  const { e164 } = await import("@/lib/phone-lines");
+  return { lines: data ?? [], fallback: e164(config.callerId) ?? config.callerId };
+}

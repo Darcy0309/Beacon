@@ -5,6 +5,7 @@ import { formatPhone, mediumDate, telHref } from "@/lib/format";
 import { SECTION_LINE } from "@/features/leads/form-section";
 import { addressLine, areaCode, directionsLink, hasProfile, producerName, weekdayList, yesNoOf, yesWith } from "@/lib/project-info";
 import { cn } from "@/lib/utils";
+import { lineNumberLabel } from "@/lib/phone-lines";
 import { campaignView, customText } from "@/lib/campaign-types";
 import { ListChecks } from "lucide-react";
 
@@ -55,7 +56,7 @@ function Rows({ rows, view }) {
  * agency; each boxed. `action`: buttons for its top bar (Edit, Send to
  * client). `wide`: two columns on a wide screen.
  */
-export default function ProjectInfoView({ info, toLead = null, action = null, wide = false, emptyHint = null }) {
+export default function ProjectInfoView({ info, toLead = null, action = null, wide = false, emptyHint = null, callerLines = null }) {
   // Laid out by the client's campaign type (Nov 2026; Insurance unless it has one).
   const view = campaignView(info.campaign);
   const office = addressLine(info);
@@ -92,7 +93,7 @@ export default function ProjectInfoView({ info, toLead = null, action = null, wi
         ["phone", "Phone", info.phone ? (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {telHref(info.phone) ? <a href={telHref(info.phone)} className="tabular-nums hover:text-primary">{info.phone}</a> : <span className="tabular-nums">{info.phone}</span>}
-            {code ? <ToneBadge tone="cyan" className="normal-case tracking-normal"><span data-area-code={code}>Caller ID area code {code}</span></ToneBadge> : null}
+            {code ? <CallerIdBadge code={code} callerLines={callerLines} /> : null}
           </span>
         ) : null],
         ["mobile", "Mobile", info.agent_mobile ? <span className="tabular-nums">{info.agent_mobile}</span> : null],
@@ -193,5 +194,28 @@ export default function ProjectInfoView({ info, toLead = null, action = null, wi
         <div className="space-y-3">{appointments}{about}{own}</div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The area code calls for this project should come from. On staff pages (`callerLines`: the local lines and the
+ * company number), whether a line has it (Sean, Dec 2026: it said "262" while no 262 line was listed, and the call
+ * showed the company number): the line, or plainly that there is none yet. Elsewhere (the client's), the area code.
+ */
+function CallerIdBadge({ code, callerLines }) {
+  if (!callerLines) {
+    return <ToneBadge tone="cyan" className="normal-case tracking-normal"><span data-area-code={code}>Caller ID area code {code}</span></ToneBadge>;
+  }
+  const line = callerLines.lines.find((l) => l.area_code === code) ?? callerLines.lines.find((l) => l.serves === code);
+  return line ? (
+    <ToneBadge tone="cyan" className="normal-case tracking-normal">
+      <span data-area-code={code} data-caller-line={line.number}>Caller ID {lineNumberLabel(line.number)}</span>
+    </ToneBadge>
+  ) : (
+    <ToneBadge tone="amber" className="normal-case tracking-normal">
+      <span data-area-code={code} data-caller-line="none" title="Add a local number with this area code in Settings → Phone Lines">
+        No {code} caller ID yet · calls show {lineNumberLabel(callerLines.fallback)}
+      </span>
+    </ToneBadge>
   );
 }

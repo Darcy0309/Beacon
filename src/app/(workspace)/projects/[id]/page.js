@@ -28,6 +28,7 @@ import XdateMonths from "@/features/reports/components/xdate-months";
 import PipelineMonths from "@/features/reports/components/pipeline-months";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { getCallerIdLines } from "@/features/phone/queries";
 import ProjectInfoView from "@/features/project-info/components/project-info-view";
 import { ProjectInfoDialog } from "@/features/project-info/components/project-info-form";
 import InfoLinkDialog from "@/features/project-info/components/info-link-dialog";
@@ -92,7 +93,7 @@ export default async function ProjectDetail({ params, searchParams }) {
   // project shares the one of the appointment project it promotes to).
   const scopeP = getCalendarScope({ projectId: pid });
 
-  const [me, p, overview, team, leads, options, staff, xdates, today, payRules, callResults, info, carriers, { total: s }, results, scope, monthCounts, funding, bestTimes] = await Promise.all([
+  const [me, p, overview, team, leads, options, staff, xdates, today, payRules, callResults, info, carriers, { total: s }, results, scope, monthCounts, funding, bestTimes, callerLines] = await Promise.all([
     meP,
     getProject(id),
     getProjectOverview(id),
@@ -115,6 +116,8 @@ export default async function ProjectDetail({ params, searchParams }) {
     meP.then((me) => (role(me).admin ? getProjectFunding(pid) : null)),
     // Best Times to Call (Darcy, Nov 2026): administrators and managers; null before its migration.
     Promise.all([meP, todayP]).then(([me, today]) => (role(me).canManage ? getProjectBestTimes(pid, today).catch(() => null) : null)),
+    // Project Info's caller-ID badge: whether a local line has its area code (Sean, Dec 2026).
+    meP.then((me) => (role(me).canManage ? getCallerIdLines() : null)),
   ]);
   if (!p) notFound();
   // Appointment Updates (Sean, Nov 2026: "sometimes admins need to update the status of the appointments for the
@@ -428,7 +431,7 @@ export default async function ProjectDetail({ params, searchParams }) {
                   <ProjectInfoDialog info={info} carriers={carriers} addCarriers trigger={<Button size="sm" data-edit-project-info><Pencil /> Edit</Button>} />
                 </div>
               ) : null} />
-            <ProjectInfoView info={info} wide emptyHint="Send the client their link to fill it in, or fill it in here." />
+            <ProjectInfoView info={info} wide callerLines={callerLines} emptyHint="Send the client their link to fill it in, or fill it in here." />
           </Card>
         ) : null}
       </div>

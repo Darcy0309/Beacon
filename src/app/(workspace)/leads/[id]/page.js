@@ -55,6 +55,7 @@ import { one } from "@/lib/server/query-helpers";
 import { DecSheetToggle, SpecialPayRequests } from "@/features/pay/components/lead-pay-extras";
 import { getLeadSpecialPay } from "@/features/pay/queries";
 import SectionHeader from "@/components/shared/section-header";
+import { getCallerIdLines } from "@/features/phone/queries";
 import ProjectInfoView from "@/features/project-info/components/project-info-view";
 import { ProjectInfoDialog } from "@/features/project-info/components/project-info-form";
 import { getProjectInfo } from "@/features/project-info/queries";
@@ -270,6 +271,8 @@ export default async function LeadSheet({ params, searchParams }) {
       getLeadCampaign(lead.id),
       // An appointment's calls, deliveries and emails, for the client's people (Sean, Dec 2026).
       client ? getClientLeadHistory(lead.id) : null,
+      // The caller ID lines, for Project Info's area-code badge: whether a line has it (staff only, Dec 2026).
+      staff ? getCallerIdLines() : null,
     ]);
   });
   const [lead, activity, me, results, openAppt, latestAnyAppt, today, tz, rest] = await Promise.all([
@@ -286,7 +289,7 @@ export default async function LeadSheet({ params, searchParams }) {
   const seesInternal = ["admin", "manager"].includes(me?.role);
 
   const origin = publicOrigin(await headers());
-  const [list, listProject, inProject, sender, carriers, staffList, files, cargoTypes, info, hold, calendar, leadAppts, apptUpdates, conversation, specialPay, campaign, clientHistory] = rest;
+  const [list, listProject, inProject, sender, carriers, staffList, files, cargoTypes, info, hold, calendar, leadAppts, apptUpdates, conversation, specialPay, campaign, clientHistory, callerLines] = rest;
   // What was done on it: the staff's own reading, or the client's on an appointment's lead (Sean, Dec 2026).
   const history = clientHistory ?? activity;
   const showsHistory = staff || Boolean(clientHistory);
@@ -675,6 +678,7 @@ export default async function LeadSheet({ params, searchParams }) {
                     <ProjectInfoView
                       info={info}
                       toLead={leadPlace(r)}
+                      callerLines={callerLines}
                       // Administrators and the client's own people change it (Sean, Oct 2026); managers and agents read it.
                       action={admin || client ? <ProjectInfoDialog info={info} carriers={carriers} addCarriers={admin} trigger={<Button size="sm" variant="outline" data-edit-project-info><Pencil /> Edit</Button>} /> : null}
                       emptyHint={admin ? "Fill it in here, or send the client their link from the project's page." : client ? "Fill it in with Edit." : "An administrator or the client fills it in."}

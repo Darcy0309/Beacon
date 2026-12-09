@@ -846,7 +846,7 @@ export function PhoneProvider({ children, tracked = false }) {
                     {active && controls.keys && keysSent ? (
                       <div className="mt-0.5 font-semibold tracking-[0.2em] text-foreground tabular-nums" data-phone-keys-sent title="Keys sent on this call">{keysSent}</div>
                     ) : null}
-                    {line.id === "twilio" && !active ? <CallerIdPicker value={callerId} onChange={setCallerId} /> : null}
+                    {line.id === "twilio" && !active ? <CallerIdPicker value={callerId} onChange={setCallerId} leadId={lead?.id ?? null} /> : null}
                   </div>
 
                   {active && !controls.keys ? (

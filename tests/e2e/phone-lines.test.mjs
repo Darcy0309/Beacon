@@ -18,7 +18,7 @@
  *
  *   node tests/e2e/phone-lines.test.mjs
  */
-import { check, finish, section } from "../support/assert.mjs";
+import { check, finish, section, until } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
 import { APP_URL, SERVICE_ROLE_KEY, SUPABASE_URL } from "../support/env.mjs";
@@ -137,6 +137,32 @@ try {
   section("Who may play a voicemail");
   const browser = await launchBrowser();
   try {
+    // Which number a call will show, before it is made (Sean, Dec 2026: "how he can tell what the # is for his
+    // local callerID", and a Wisconsin lead that showed the company number while Project Info said 262).
+    const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1440, height: 900 });
+    const badge = async () => {
+      await admin.go(`/leads/${lead}`, 7000);
+      await admin.ev(`[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim().startsWith("Project Info"))?.click()`);
+      return until(() => admin.ev(`(() => { const b = document.querySelector("[data-caller-line]"); return b ? b.dataset.callerLine + " | " + b.textContent : null; })()`));
+    };
+    const pad = async () => {
+      await admin.click("[data-phone-button]");
+      for (const k of "7155557777") await admin.click(`[data-phone-key="${k}"]`);
+      return until(() => admin.ev(`(() => { const s = document.querySelector("[data-caller-id-shows]"); return s && s.dataset.callerIdHow !== "default" || s?.textContent.includes("No ") ? s.dataset.callerIdShows + " | " + s.dataset.callerIdHow + " | " + s.textContent : null; })()`), { timeout: 8000 });
+    };
+    const local = await badge();
+    check("Project Info names the local line calls for its area code go out from", String(local).startsWith(`${LOCAL} |`) && local.includes("(715) 555-0103"), local);
+    const shows = await pad();
+    check("…and the phone says the number they'll see, local to the project", String(shows).startsWith(`${LOCAL} | project`) && shows.includes("(715) 555-0103"), shows);
+    sql(`update public.projects set phone = '(262) 834-2200' where id = ${project}`);
+    const none = await badge();
+    check("no line in its area code: said plainly, with the company number calls show", String(none).startsWith("none |") && none.includes("No 262 caller ID yet") && none.includes("(602) 555-0199"), none);
+    const fallback = await pad();
+    check("…and in the phone, before calling", String(fallback).startsWith("+16025550199 | default") && fallback.includes("No 262 number yet") && fallback.includes("(602) 555-0199"), fallback);
+    const client = await (await browser.newContext({ as: "client@beacon.test" })).newPage();
+    await client.go("/project-info", 6000);
+    check("the client's own Project Info says no more than the area code", await client.ev(`!document.querySelector("[data-caller-line]")`));
+
     const status = async (as) => {
       const page = await (await browser.newContext({ as })).newPage();
       await page.go("/security", 4000);

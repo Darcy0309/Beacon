@@ -101,5 +101,6 @@ export async function callerIdFor(db, { requested, leadId, fallback }) {
       code = areaCode(appt?.phone);
     }
   }
-  return pickCallerId({ lines, requested, areaCode: code, fallback });
+  // With the project's area code, so the phone can say when no line has it (Sean, Dec 2026).
+  return { ...pickCallerId({ lines, requested, areaCode: code, fallback }), areaCode: code };
 }
