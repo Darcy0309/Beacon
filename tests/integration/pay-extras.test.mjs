@@ -7,7 +7,8 @@
  *                      developer names one (or nobody)
  *   Special Pay        asked of the project's Sales Rep, approved (adjusted) and paid, or declined
  *   Bonuses            a lead manager's units in a half period (and the congrats); an appointment
- *                      manager's week paid the period after, an invalid counted against it; a month's tiers
+ *                      manager's week (valid appointments by their dates) paid the period after, an invalid
+ *                      counted against it; a month's tiers
  *
  * Runs on its own client and projects and removes everything it made (and puts the bonus plans back).
  *
@@ -227,19 +228,44 @@ try {
     const last = one(`select p.starts_on::text as s, p.ends_on::text as e, n.starts_on::text as ns, n.ends_on::text as ne
       from public.pay_period_of((select starts_on - 1 from public.pay_period_of(${lit(today)}::date))) p, public.pay_period_of(${lit(today)}::date) n`);
     const id = newLead(APPT, RACHEL);
-    const appts = [0, 1, 2, 3].map(() => Number(sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time, qa_status, created_at)
-      values (${id}, ${RACHEL}, ${APPT}, ${lit(last.s)}::date + 20, '10:00 AM', 'passed', (${lit(last.s)}::date + interval '10 hours') at time zone public.business_tz()) returning id`)));
+    // Counted by their dates (Sean, Dec 2026: "the # of valid appts that happen (have appt dates) for each week"): four
+    // dated in the first half of last period, made today (imported from the old system); and two made in that half,
+    // dated after it, not counted there.
+    const appts = [0, 1, 2, 3].map(() => Number(sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time, qa_status)
+      values (${id}, ${RACHEL}, ${APPT}, ${lit(last.s)}::date + 1, '10:00 AM', 'passed') returning id`)));
+    [0, 1].forEach(() => sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time, qa_status, created_at)
+      values (${id}, ${RACHEL}, ${APPT}, ${lit(last.e)}::date + 3, '10:00 AM', 'passed', (${lit(last.s)}::date + interval '10 hours') at time zone public.business_tz())`));
     const weekly = () => all(`select amount::float as amount, counted::float as counted, from_day::text, paid_to::text from public.pay_bonuses(${lit(last.ns)}, ${lit(last.ne)}, ${RACHEL}) where plan = 'appt_weekly'`);
-    check("4 valid set in the first half of last period: $40 on this period's pay", weekly().some((b) => b.amount === 40 && b.counted === 4 && b.from_day === last.s && b.paid_to === last.ne), JSON.stringify(weekly()));
+    check("4 valid dated in the first half of last period (made today, not then): $40 on this period's pay, the 2 made then and dated later not counted", weekly().some((b) => b.amount === 40 && b.counted === 4 && b.from_day === last.s && b.paid_to === last.ne), JSON.stringify(weekly()));
     check("…not on last period's", !all(`select 1 from public.pay_bonuses(${lit(last.s)}, ${lit(last.e)}, ${RACHEL}) where plan = 'appt_weekly'`).length);
     sql(`update public.appointments set invalid_at = now() where id in (${appts[0]}, ${appts[1]})`);
     check("two found invalid since: 2 valid, under the tier, no bonus", !weekly().length, JSON.stringify(weekly()));
     sql(`delete from public.appointments where lead_id = ${id}`);
   }
 
+  section("An appointment manager's congrats, by their appointments' dates");
+  {
+    // Sean, Dec 2026: David congratulated on appointments imported this week but dated before it, and on ones not yet happened.
+    profile(RACHEL, { bonus_plan: "appointment" });
+    sql(`delete from public.bonus_notices where user_id = ${RACHEL}`);
+    const id = newLead(APPT, RACHEL);
+    const congrats = () => Number(sql(`select count(*) from public.notifications where user_id = ${RACHEL} and title like 'Congrats!%' and created_at > now() - interval '1 minute'`));
+    [0, 1, 2].forEach(() => sql(`insert into public.appointments (lead_id, user_id, project_id, appt_date, appt_time, qa_status)
+      values (${id}, ${RACHEL}, ${APPT}, ${lit(today)}::date + 1, '10:00 AM', 'passed')`));
+    sql(`select public.bonus_notify(${RACHEL})`);
+    check("3 set today but dated tomorrow: not reached yet", congrats() === 0);
+    sql(`update public.appointments set appt_date = ${lit(today)}::date where lead_id = ${id}`);
+    sql(`select public.bonus_notify(${RACHEL})`);
+    const body = sql(`select body from public.notifications where user_id = ${RACHEL} and title like 'Congrats!%' order by id desc limit 1`);
+    check("…dated today: congratulated, the appointments counted by date", congrats() === 1 && /^3 valid appointments /.test(body), body);
+    sql(`delete from public.appointments where lead_id = ${id}`);
+    sql(`delete from public.notifications where user_id = ${RACHEL} and title like 'Congrats!%' and created_at > now() - interval '1 minute'`);
+    sql(`delete from public.bonus_notices where user_id = ${RACHEL}`);
+  }
+
   section("An appointment manager's month");
   {
-    // Four valid set last month, their dates passed: the $300 tier at the third, the $500 at the fourth ($200 more).
+    // Four valid dated last month, their dates passed: the $300 tier at the third, the $500 at the fourth ($200 more).
     // Asked through this pay period's end: a bonus is its period's, which on the month's first days isn't over yet.
     const payTo = sql(`select ends_on from public.pay_period_of(${lit(today)}::date)`);
     const month = sql(`select (date_trunc('month', (now() at time zone public.business_tz())::date) - interval '1 month')::date::text`);
@@ -250,7 +276,7 @@ try {
     check("both tiers, paid once the month is over: $300 then $200 more (a $500 bonus)", rows.length === 2 && rows[0].amount + rows[1].amount === 500 && rows.some((r) => r.amount === 300), JSON.stringify(rows));
     sql(`update public.appointments set appt_date = (now() at time zone public.business_tz())::date + 30 where id = (select max(id) from public.appointments where lead_id = ${id})`);
     const later = all(`select amount::float as amount from public.pay_bonuses(${lit(month)}, ${lit(payTo)}, ${RACHEL}) where plan = 'appt_monthly'`);
-    check("the fourth's date not passed yet: only the first tier so far", later.length === 1 && later[0].amount === 300, JSON.stringify(later));
+    check("the fourth moved to a date not passed yet (out of the month): only the first tier", later.length === 1 && later[0].amount === 300, JSON.stringify(later));
     sql(`delete from public.appointments where lead_id = ${id}`);
   }
 } finally {
