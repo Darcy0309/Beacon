@@ -35,8 +35,9 @@ const mailSetting = sql("select value::text from public.app_settings where key =
 sql(`update public.app_settings set value = value || '{"from": "alerts@signaturemktg.net"}'::jsonb where key = 'mail'`);
 
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Capital Insurance`)}) returning id`));
-const APPT = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, email)
-  values (${lit(`${TAG} Appointments`)}, ${company}, ${typeId("APPT")}, 1, ${lit(SHEET_TO)}) returning id`));
+// Its contact: whom its appointments are with until the client names a producer (Dec 2026).
+const APPT = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, email, contact_name)
+  values (${lit(`${TAG} Appointments`)}, ${company}, ${typeId("APPT")}, 1, ${lit(SHEET_TO)}, 'Jacob Termini') returning id`));
 sql(`insert into public.project_assignments (project_id, ae_user_id) values (${APPT}, ${MIKE})`);
 const lead = Number(sql(`insert into public.leads (company_name, contact_name, phone, address, city, state, zip, sic_code, location, employees,
     sales_volume, ein, years_in_business, project_id, assigned_user_id)
@@ -65,7 +66,6 @@ try {
     && /Internal: the client never sees them/.test(await mike.text()));
   await mike.fill('input[name="appt_date"]', tomorrow);
   await mike.fill('select[name="appt_time"]', "10:00 AM");
-  await mike.fill('input[name="rep_name"]', "Jacob Termini");
   await mike.fill('textarea[name="notes"]', "INTERNAL-CALL-NOTE spoke with Daniel");
   await mike.fill("textarea[data-client-note]", NOTE);
   await mike.click("button", "Save:");
@@ -120,9 +120,9 @@ try {
   check("setting it again shows the client notes written before", (await mike.ev(`document.querySelector('textarea[data-client-note]').value`)) === NOTE);
   const current = await mike.ev(`({ date: document.querySelector('input[type=hidden][name="appt_date"]')?.value ?? document.querySelector('input[name="appt_date"]')?.value,
     time: document.querySelector('select[name="appt_time"]').value, duration: document.querySelector('select[name="duration_min"]').value,
-    with: document.querySelector('input[name="rep_name"]').value, note: document.querySelector('[data-current-appt]')?.innerText ?? '' })`);
-  check("…and starts from the appointment as it stands: its day, time, length and whom it is with",
-    current.date === tomorrow && current.time === "10:00 AM" && current.duration === "30" && current.with === "Jacob Termini", JSON.stringify(current));
+    with: document.querySelector('input[name="rep_name"]')?.value ?? null, note: document.querySelector('[data-current-appt]')?.innerText ?? '' })`);
+  check("…and starts from the appointment as it stands: its day, time and length; whom it's with isn't the manager's to type",
+    current.date === tomorrow && current.time === "10:00 AM" && current.duration === "30" && current.with === null, JSON.stringify(current));
   check("…saying when it is set for, the day of the week first, and to change it to move it", /Set for (Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2}\/\d{2}\/\d{4} 10:00 AM\.[\s\S]*Change the date or time to move it/.test(current.note), current.note);
   await mike.ev(`document.querySelector('textarea[data-client-note]').focus()`);
   await sleep(100);

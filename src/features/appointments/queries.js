@@ -199,7 +199,7 @@ export async function listAppointments({ from, to, clientId = null, projectId = 
       .select(`id, appt_date, appt_time, duration_min, rep_name, invalid_at, confirmed_at,
         status:appointment_statuses(name),
         setter:users!appointments_user_id_fkey(id, first_name, last_name), follow_up_user_id,
-        project:projects!appointments_project_id_fkey(id, name, company:companies(id, name)),
+        project:projects!appointments_project_id_fkey(id, name, contact_name, company:companies(id, name)),
         lead:leads!inner(id, company_name, contact_name, city, state)`)
       // Only with a lead still there to open (one deleted leaves nothing to show).
       .gte("appt_date", from).lte("appt_date", to)
@@ -223,7 +223,7 @@ export async function listAppointments({ from, to, clientId = null, projectId = 
     return {
       id: a.id, date: a.appt_date, time, ampm, appt_time: a.appt_time, duration: a.duration_min ?? 30,
       co: lead?.company_name ?? "—", contact: lead?.contact_name ?? null, location: cityState(lead), leadId: lead?.id ?? null,
-      client: one(project?.company)?.name ?? "—", project: project?.name ?? "—", agent: a.rep_name || "—",
+      client: one(project?.company)?.name ?? "—", project: project?.name ?? "—", agent: a.rep_name || project?.contact_name || "—",
       status: a.invalid_at ? "Invalid" : isAwaiting(a, today) ? AWAITING : one(a.status)?.name ?? "—",
       manager: setter ? [setter.first_name, setter.last_name].filter(Boolean).join(" ") || "—" : "—",
       // Who follows it up now (handed over from a manager who left; Oct 2026), else who set it: where a message about it goes.

@@ -75,7 +75,8 @@ export async function updateAppointment(prevState, formData) {
       appt_time: s(formData, "appt_time"),
       duration_min: n(formData, "duration_min") ?? 30,
       status_id: n(formData, "status_id"),
-      rep_name: s(formData, "rep_name"),
+      // Who it's with is the client's to say (Sean, Dec 2026): left alone unless the form has it.
+      ...(formData.has("rep_name") ? { rep_name: s(formData, "rep_name") } : {}),
       status_update_date: new Date().toISOString(),
     })
     .eq("id", id);

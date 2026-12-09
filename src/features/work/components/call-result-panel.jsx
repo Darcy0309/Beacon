@@ -5,7 +5,6 @@ import { useNavigationRouter } from "@/components/layout/navigation-progress";
 import { toast } from "sonner";
 import { PhoneCall, CalendarCheck, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import StampedTextarea from "@/components/shared/stamped-textarea";
 import { Card } from "@/components/ui/card";
 import SectionHeader from "@/components/shared/section-header";
@@ -145,6 +144,8 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
           <div className="rounded-lg border border-amber-400/40 bg-amber-400/5 p-3" data-follow-up>
             <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-amber-300">
               <CalendarCheck className="size-3.5" /> Appointment {followUp.when}
+              {/* Who it's with, as the client has said (or the project's contact): to name when confirming (Sean, Dec 2026). */}
+              {followUp.appt?.repName ? <span className="font-normal text-foreground" data-follow-up-with>· with {followUp.appt.repName}</span> : null}
               {followUp.invalid ? <span className="font-normal text-rose-400" data-follow-up-invalid>· marked invalid</span> : null}
               {followUp.qa === "pending" ? <span className="font-normal text-muted-foreground">· waiting for QA</span> : null}
             </div>
@@ -204,9 +205,7 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
                     </Select>
                   </Field>
                   <SlotWarning projectId={calendarProjectId} control={slotControl} initial={picked.effect === "reschedule" ? null : currentAppt} exceptId={shownAppt?.id ?? null} className="col-span-2" />
-                  <Field label="Meeting with" hint="The client's producer" error={fe("rep_name")}>
-                    <Input name="rep_name" maxLength={80} defaultValue={dv("rep_name", shownAppt?.repName ?? "")} aria-invalid={invalid("rep_name")} />
-                  </Field>
+                  {/* No Meeting with (Sean, Dec 2026): the project's contact until the client names the producer taking it. */}
                 </div>
               ) : null}
 

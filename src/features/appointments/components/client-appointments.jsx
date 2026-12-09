@@ -7,6 +7,7 @@ import { dueLine, money, statusColor } from "@/lib/appointment-updates";
 import { formatIso } from "@/lib/dates";
 import { leadHref } from "@/lib/back-link";
 import TableHeadFollow from "@/components/ui/table-head-follow";
+import ProducerPicker from "@/features/appointments/components/producer-picker";
 
 const COLS = ["Company", "Project", "Agent", "Developed", "Appointment", "Status", "X-Date", "Manager", "Update Status", ""];
 const GRID = "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_4.5rem_7.5rem_7rem_4.5rem_minmax(0,0.9fr)_minmax(0,1.25fr)_9rem]";
@@ -51,7 +52,8 @@ export default function ClientAppointments({ rows, carriers, today, timeZone, op
               {a.location ? <div className="truncate text-xs text-muted-foreground">{a.location}</div> : null}
             </div>
             <div className="min-w-0 break-words text-muted-foreground lg:line-clamp-2" title={a.project}><span className="lg:hidden">Project: </span>{a.project}</div>
-            <div className="min-w-0 break-words lg:line-clamp-2" title={a.agent}><span className="text-muted-foreground lg:hidden">Agent: </span>{a.agent}</div>
+            {/* Who it's with: the project's contact until they pick the producer taking it (Sean, Dec 2026). */}
+            <div className="flex min-w-0 items-center" title={a.agent} data-col="agent"><span className="mr-1 text-muted-foreground lg:hidden">Agent: </span><ProducerPicker appointmentId={a.id} name={a.agent} /></div>
             <div className="tabular-nums text-muted-foreground"><span className="lg:hidden">Developed </span>{developed(a.developedAt, timeZone)}</div>
             <div className="tabular-nums" data-col="appt">{day(a.date)}<span className="text-muted-foreground"> · {a.apptTime ?? "—"}</span></div>
             <div>

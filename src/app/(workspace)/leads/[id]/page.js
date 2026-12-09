@@ -67,6 +67,7 @@ import CallBackLater from "@/features/leads/components/call-back-later";
 import { SECTION_LINE } from "@/features/leads/form-section";
 import { MarkLeadButton } from "@/features/removals/components/mark-names";
 import LeadConversation from "@/features/texts/components/lead-conversation";
+import ProducerPicker from "@/features/appointments/components/producer-picker";
 import TextButton from "@/features/texts/components/text-button";
 import { getLeadConversation } from "@/features/texts/conversation";
 import { conversationThread } from "@/lib/conversation-thread";
@@ -318,7 +319,7 @@ export default async function LeadSheet({ params, searchParams }) {
           date: String(followAppt.appt_date).slice(0, 10),
           time: followAppt.appt_time ?? "",
           duration: followAppt.duration_min ?? 30,
-          repName: followAppt.rep_name ?? "",
+          repName: followAppt.rep_name || r.project?.contact_name || "",
           when: apptWhen(followAppt.appt_date, followAppt.appt_time),
         },
       }
@@ -342,7 +343,7 @@ export default async function LeadSheet({ params, searchParams }) {
         date: String(openAppt.appt_date).slice(0, 10),
         time: openAppt.appt_time ?? "",
         duration: openAppt.duration_min ?? 30,
-        repName: openAppt.rep_name ?? "",
+        repName: openAppt.rep_name || r.project?.contact_name || "",
         when: apptWhen(openAppt.appt_date, openAppt.appt_time),
       }
     : null;
@@ -788,6 +789,8 @@ export default async function LeadSheet({ params, searchParams }) {
                   {latestAppt ? (
                     <>
                       <Fact label="Status">{latestAppt.status}</Fact>
+                      {/* Who it's with: theirs to say, the producer taking it (Sean, Dec 2026). */}
+                      <Fact label="Meeting with"><ProducerPicker appointmentId={latestAppt.id} name={latestAppt.agent === "—" ? null : latestAppt.agent} /></Fact>
                       <Fact label="Update status">
                         <span className="inline-flex items-center gap-1.5 font-semibold" data-lead-update={latestAppt.update}>
                           <span aria-hidden className="size-2 rounded-full" style={{ background: statusColor(latestAppt.update) }} />{latestAppt.updateLabel}

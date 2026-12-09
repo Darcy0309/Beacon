@@ -126,7 +126,8 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
     producer: lead.producer_name || project?.contact_name || null,
     listSource: lead.list_source,
     rep: fullName(rep) || null,
-    appointment: appt ? { date: longDate(appt.appt_date), time: appt.appt_time, with: appt.rep_name, links: [] } : null,
+    // Who it's with: as the client has said, else the project's contact (Sean, Dec 2026).
+    appointment: appt ? { date: longDate(appt.appt_date), time: appt.appt_time, with: appt.rep_name || project?.contact_name || null, links: [] } : null,
     people: [
       // The contact's own line when there is one (Oct 2026), else the business's number as before.
       { who: "Contact", name: lead.contact_name, title: lead.contact_title, phone: lead.contact_phone || lead.phone, mobile: lead.contact_mobile, email: lead.email },

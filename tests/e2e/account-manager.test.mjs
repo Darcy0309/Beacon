@@ -133,10 +133,9 @@ try {
   await sean.ev("document.activeElement?.blur()");
   await sean.fill('input[name="appt_date"]', tomorrow);
   await sean.fill('select[name="appt_time"]', "2:30 PM");
-  await sean.fill('input[name="rep_name"]', "Bret Godsey");
   await save(sean);
   const appt = JSON.parse(sql(`select row_to_json(a) from (select qa_status, appt_time, rep_name, user_id from public.appointments where lead_id=${names[2]}) a`));
-  check("the appointment is on the calendar, waiting for QA", appt?.qa_status === "pending" && appt.appt_time === "2:30 PM" && appt.rep_name === "Bret Godsey" && appt.user_id === SEAN, JSON.stringify(appt));
+  check("the appointment is on the calendar, waiting for QA", appt?.qa_status === "pending" && appt.appt_time === "2:30 PM" && appt.rep_name === null && appt.user_id === SEAN, JSON.stringify(appt));
   check("an appointment stays on the sheet too", (await sean.url()) === `/leads/${names[2]}?project=${DBDV}&saved=1`, await sean.url());
   await sean.click("a", "Next name");
   await until(async () => (await sean.url()) === `/leads/${names[3]}?project=${DBDV}`, { timeout: 10000 });

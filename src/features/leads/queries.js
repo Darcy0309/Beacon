@@ -310,7 +310,7 @@ export async function getLeadActivity(leadId) {
   const [appts, calls, emails, reminders, deliveries, callNotes, apptTexts] = await Promise.all([
     supabase
       .from("appointments")
-      .select("id, appt_date, appt_time, duration_min, rep_name, qa_status, confirmed_at, invalid_at, status:appointment_statuses(name), setter:users!appointments_user_id_fkey(first_name, last_name)")
+      .select("id, appt_date, appt_time, duration_min, rep_name, qa_status, confirmed_at, invalid_at, status:appointment_statuses(name), setter:users!appointments_user_id_fkey(first_name, last_name), project:projects!appointments_project_id_fkey(contact_name)")
       .eq("lead_id", leadId)
       .order("appt_date", { ascending: false }),
     supabase
@@ -355,7 +355,8 @@ export async function getLeadActivity(leadId) {
       date: apptWhen(a.appt_date),
       time: a.appt_time,
       duration: a.duration_min ?? 30,
-      rep: a.rep_name ?? "—",
+      // Who it's with: as the client has said, else the project's contact (Dec 2026).
+      rep: a.rep_name || one(a.project)?.contact_name || "—",
       status: one(a.status)?.name ?? "—",
       invalid: Boolean(a.invalid_at),
       qa: a.qa_status,
