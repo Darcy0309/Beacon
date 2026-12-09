@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import SnowBackdrop from "@/components/brand/snow-backdrop";
-import PageMotif from "@/components/brand/page-motif";
 import LiveWallpaper, { LIVE_SCENES } from "@/components/brand/live-wallpaper";
 import { watchActivity } from "@/lib/motion-gate";
 
@@ -35,9 +34,8 @@ export default function Backdrop() {
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" data-workspace-backdrop>
       {live ? <LiveWallpaper scene={live} /> : null}
-      {/* The page's faint symbol, bottom right: not over a live wallpaper (Sean, Dec 2026: "is there a way to remove the
-          bottom right graphic… it comes through even when adjusting the wallpaper blur"). */}
-      {live ? null : <PageMotif path={path} className="absolute bottom-6 right-6 w-[min(46vw,540px)] text-primary opacity-[0.09]" />}
+      {/* No page symbol behind the page any more (Sean, Dec 2026: "eliminate this background image… it just shows
+          through the normal page anyway and a bit distracting"). The stars stay. */}
       {live ? null : <SnowBackdrop />}
     </div>
   );
