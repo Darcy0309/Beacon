@@ -52,7 +52,7 @@ function SheetContent({ className, children, side = "left", ...props }) {
         <SheetPrimitive.Portal key="sheet" forceMount>
           <SheetPrimitive.Overlay forceMount asChild>
             <motion.div
-              className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]"
+              className="fixed inset-0 z-50 bg-black/60"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1, transition: { duration: 0.2 } }}
               exit={{ opacity: 0, transition: { duration: 0.18 } }}

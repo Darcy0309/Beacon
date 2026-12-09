@@ -76,9 +76,11 @@ const usePhone = () => useSyncExternalStore(subscribe, () => window.matchMedia(P
 const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.8 };
 const MOTION = {
   desktop: {
-    initial: { opacity: 0, scale: 0.94, y: 12, filter: "blur(6px)" },
-    animate: { opacity: 1, scale: 1, y: 0, filter: "blur(0px)", transition: SPRING },
-    exit: { opacity: 0, scale: 0.97, y: 6, filter: "blur(2px)", transition: { duration: 0.12, ease: "easeIn" } },
+    // No blur filter in the move: Motion leaves "blur(0px)" on the box once it settles, and the browser then
+    // redraws the whole box through a filter on every key typed (Sean, Dec 2026: typing lags in windows only).
+    initial: { opacity: 0, scale: 0.94, y: 12 },
+    animate: { opacity: 1, scale: 1, y: 0, transition: SPRING },
+    exit: { opacity: 0, scale: 0.97, y: 6, transition: { duration: 0.12, ease: "easeIn" } },
   },
   phone: {
     initial: { y: "100%" },
@@ -95,8 +97,10 @@ const MOTION = {
 /**
  * The dialog itself. Never taller than the screen: a form longer than the
  * room scrolls inside the box, and its DialogFooter (Save, Cancel) stays
- * pinned at the bottom. `veil`: how much the page behind is dimmed and
- * blurred, 0 (clear) to 1 (the usual), and `veilBlur` how far it blurs at 1 (px); `side`: on a desktop, at the right
+ * pinned at the bottom. `veil`: how much the page behind is dimmed, 0 (clear)
+ * to 1 (the usual), and `veilBlur` how far it also blurs at 1 (px). Only Appearance blurs (its own slider):
+ * a blur over the whole screen is redrawn on every key typed in the window, which lagged on slower PCs
+ * (Sean, Dec 2026), so the rest are dimmed a little more instead. `side`: on a desktop, at the right
  * edge rather than the middle (Appearance, so the page shows beside it).
  */
 // Whether an event outside a dialog came from the phone's window, which floats over it.
@@ -130,7 +134,7 @@ const passWheelToLists = (node) => {
 const typedInto = (el) => el?.tagName === "TEXTAREA" || el?.isContentEditable
   || (el?.tagName === "INPUT" && !["range", "checkbox", "radio", "color", "button", "submit", "reset", "file"].includes(el.type));
 
-function DialogContent({ className, children, veil = 1, veilBlur = 3, side = false, ...props }) {
+function DialogContent({ className, children, veil = 1, veilBlur = 0, side = false, ...props }) {
   const { open, setOpen } = useContext(DialogState);
   const reduced = useReducedMotion();
   const phone = usePhone();
@@ -160,7 +164,7 @@ function DialogContent({ className, children, veil = 1, veilBlur = 3, side = fal
             <motion.div
               className="fixed inset-0 z-50"
               data-dialog-veil={veil}
-              style={{ backgroundColor: `rgb(0 0 0 / ${0.55 * veil})`, backdropFilter: veil > 0 ? `blur(${veilBlur * veil}px)` : "none", WebkitBackdropFilter: veil > 0 ? `blur(${veilBlur * veil}px)` : "none" }}
+              style={{ backgroundColor: `rgb(0 0 0 / ${(veilBlur ? 0.55 : 0.62) * veil})`, backdropFilter: veil > 0 && veilBlur ? `blur(${veilBlur * veil}px)` : "none", WebkitBackdropFilter: veil > 0 && veilBlur ? `blur(${veilBlur * veil}px)` : "none" }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1, transition: { duration: 0.2 } }}
               exit={{ opacity: 0, transition: { duration: 0.15 } }}
