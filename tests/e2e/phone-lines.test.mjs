@@ -52,6 +52,10 @@ const company = Number(sql(`insert into public.companies (name) values (${lit(`$
 const project = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, phone) values (${lit(`${TAG} Appts`)}, ${company},
   (select id from public.project_types where code = 'APPT'), 1, '(715) 834-2200') returning id`));
 const lead = Number(sql(`insert into public.leads (company_name, project_id, stage, phone) values (${lit(`${TAG} Lead`)}, ${project}, 'appt', '715-555-7777') returning id`));
+// A DB dev project tied to it, keeping an old phone of its own: its Project Info is the appointment project's (715).
+const feeder = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, phone, appt_project_id) values (${lit(`${TAG} DBDev`)}, ${company},
+  (select id from public.project_types where code = 'DBDV'), 1, '(920) 555-0100', ${project}) returning id`));
+const feederLead = Number(sql(`insert into public.leads (company_name, project_id, phone) values (${lit(`${TAG} Feeder Lead`)}, ${feeder}, '715-555-7778') returning id`));
 const greetingPath = `${RACHEL}/${Date.now()}.wav`;
 
 try {
@@ -128,6 +132,13 @@ try {
   check("…never a number that isn't ours", bogus.text.includes(`callerId="${LOCAL}"`), bogus.text);
   const plain = await twilio("", { CallSid: CALL(), From: `client:lh_${SEAN}`, To: "+14145559999" });
   check("…a call from no lead: the company's number", plain.text.includes(`callerId="+16025550199"`), plain.text);
+  // Sean, Dec 2026: a WI call showed the company number while Project Info said 262 (the DB dev project's own phone another).
+  const fed = await twilio("", { CallSid: CALL(), From: `client:lh_${SEAN}`, To: "+17155557778", Lead: String(feederLead) });
+  // Sean, Dec 2026: a test call to his own cell from a WI lead's sheet went out from the company number.
+  const mine = await twilio("", { CallSid: CALL(), From: `client:lh_${SEAN}`, To: "+14145559999", AreaLead: String(lead) });
+  check("…a number on no lead, dialed with a lead sheet open: that lead's local line", mine.text.includes(`callerId="${LOCAL}"`), mine.text);
+  check("…the call not kept with that lead", !mine.text.includes(`lead=${lead}`), mine.text);
+  check("…a DB dev project's lead: the area code its Project Info shows (its appointment project's), not its own old phone", fed.text.includes(`callerId="${LOCAL}"`), fed.text);
   sql(`insert into public.phone_calls (call_sid, user_id, direction, number, status, started_at) values ('${CALL()}', ${SEAN}, 'out', '+17155557777', 'completed', now())`);
   const back = await twilio("", { CallSid: CALL(), From: "+17155557777", To: LOCAL });
   check("called back on it: rings the manager who last called that number", back.text.includes(">lh_2</Client>") && back.text.includes("box=user-2"), back.text);
@@ -154,6 +165,13 @@ try {
     check("Project Info names the local line calls for its area code go out from", String(local).startsWith(`${LOCAL} |`) && local.includes("(715) 555-0103"), local);
     const shows = await pad();
     check("…and the phone says the number they'll see, local to the project", String(shows).startsWith(`${LOCAL} | project`) && shows.includes("(715) 555-0103"), shows);
+    // In state order, to search (Sean, Dec 2026: "possibly ability to type in a state (WI) and those #s will come up").
+    await admin.click("[data-caller-id] [data-search-select-button]");
+    await until(() => admin.ev(`!!document.querySelector('[data-search-select-input]')`));
+    await admin.ev(`(() => { const i = document.querySelector('[data-search-select-input]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'WI'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const found = await until(() => admin.ev(`(() => { const o = [...document.querySelectorAll('[data-search-select-list] [role=option]')].map((b) => b.dataset.value); return o.length ? o : null; })()`));
+    check("typing a state finds its numbers", (found ?? []).includes(LOCAL) && !(found ?? []).includes(ATTENDANT) && !(found ?? []).includes(MAIN), JSON.stringify(found));
+    await admin.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     sql(`update public.projects set phone = '(262) 834-2200' where id = ${project}`);
     const none = await badge();
     check("no line in its area code: said plainly, with the company number calls show", String(none).startsWith("none |") && none.includes("No 262 caller ID yet") && none.includes("(602) 555-0199"), none);
@@ -179,7 +197,7 @@ try {
       sql(`delete from public.phone_voicemail_access where recording_sid = '${r}'`);
       sql(`delete from public.notifications where body like ${lit(`%${r}%`)}`);
     }
-    sql(`delete from public.phone_calls where number in ('+17155557777', '+14145550001', '+14145550002', '+19205550000', '+14145559999') or call_sid in (select call_sid from public.phone_calls where number like 'client:%' and started_at > now() - interval '15 minutes')`);
+    sql(`delete from public.phone_calls where number in ('+17155557777', '+14145550001', '+14145550002', '+19205550000', '+14145559999', '+17155557778') or call_sid in (select call_sid from public.phone_calls where number like 'client:%' and started_at > now() - interval '15 minutes')`);
     sql(`delete from public.phone_lines where number in ('${ATTENDANT}', '${MAIN}', '${LOCAL}')`);
     for (const u of JSON.parse(exts)) {
       sql(`update public.users set phone_ext = ${u.ext ? lit(u.ext) : "null"}, voicemail_greeting = ${u.g ? lit(u.g) : "null"},
@@ -189,7 +207,8 @@ try {
     else sql(`delete from public.app_settings where key = 'phone'`);
     sql(`delete from public.phone_presence where user_id in (${SEAN}, ${MIKE}, ${RACHEL})`);
     await fetch(`${SUPABASE_URL}/storage/v1/object/voicemail-greetings/${greetingPath}`, { method: "DELETE", headers: { authorization: `Bearer ${SERVICE_ROLE_KEY}` } }).catch(() => {});
-    sql(`delete from public.leads where id = ${lead}`);
+    sql(`delete from public.leads where id in (${lead}, ${feederLead})`);
+    sql(`delete from public.projects where id = ${feeder}`);
     sql(`delete from public.projects where id = ${project}`);
     sql(`delete from public.companies where id = ${company}`);
   }

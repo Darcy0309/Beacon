@@ -149,7 +149,9 @@ export async function POST(request) {
     // The lead it is made from (the phone sends it): the call, and its recording, are on that lead alone.
     const leadId = /^[1-9]\d{0,17}$/.test(params.Lead ?? "") ? Number(params.Lead) : null;
     // The caller ID (Sean, Nov 2026): the one picked in the phone, else the local line in the project's area code.
-    const from = await callerIdFor(admin, { requested: params.CallerId, leadId, fallback: config.callerId });
+    // A number on no lead, dialed with a lead sheet open: that lead's area code (Dec 2026), the call still kept with none.
+    const areaLead = /^[1-9]\d{0,17}$/.test(params.AreaLead ?? "") ? Number(params.AreaLead) : null;
+    const from = await callerIdFor(admin, { requested: params.CallerId, leadId: leadId ?? areaLead, fallback: config.callerId });
     return answer(`<Dial callerId="${xml(from.number)}" answerOnBridge="true"><Number${tones}${told}${statusOf("out", userId, leadId)}>${xml(to.number)}</Number></Dial>`);
   }
 

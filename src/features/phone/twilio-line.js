@@ -177,12 +177,15 @@ export async function createTwilioLine() {
      * Call a tel: link's number; returns the call's id, which onEnded names when it ends. `leadId`: the
      * lead it is made from, kept with the call so its recording is on that lead alone (Sean, Nov 2026).
      */
-    call(tel, { leadId = null, callerId = null } = {}) {
+    call(tel, { leadId = null, callerId = null, areaLeadId = null } = {}) {
       const id = `out-${Date.now().toString(36)}`;
       const entry = { id, call: null, hungUp: false, rec: recorder(id) };
       current = entry;
       // The caller ID picked in the phone (Nov 2026); without one the server picks the project's local line.
-      device.connect({ params: { To: tel, ...(leadId ? { Lead: String(leadId) } : {}), ...(callerId ? { CallerId: callerId } : {}) } }).then(
+      // `areaLeadId`: the lead sheet open when the number is on no lead (Sean, Dec 2026: a test call to his own cell from a
+      // WI lead went out from the company number), only to pick the caller ID by: the call isn't kept with that lead.
+      device.connect({ params: { To: tel, ...(leadId ? { Lead: String(leadId) } : {}), ...(callerId ? { CallerId: callerId } : {}),
+        ...(!leadId && areaLeadId ? { AreaLead: String(areaLeadId) } : {}) } }).then(
         (call) => {
           // Ended here before it had connected: hang it up now.
           if (entry.hungUp) return call.disconnect();

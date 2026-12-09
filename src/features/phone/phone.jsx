@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   ArrowDownRight, CircleDot, CircleX, Clock, Delete, GripHorizontal, Grid3x3, MicOff, Pause, Phone, PhoneIncoming,
   PhoneMissed, PhoneOff, PhoneOutgoing, Play, Settings, Square, UserRound, X,
@@ -163,6 +164,9 @@ export function PhoneProvider({ children, tracked = false }) {
   const [lead, setLead] = useState(null); // { id, co, contact, city } or null
   // The number calls go out from: "" for Auto, the project's local line (Nov 2026).
   const [callerId, setCallerId] = useCallerId();
+  // The lead sheet open, if one is: a number dialed that is on no lead goes out in its project's area code (Sean, Dec 2026).
+  const path = usePathname();
+  const pageLead = (() => { const m = /^\/leads\/([1-9]\d{0,17})(?:\/|$)/.exec(path ?? ""); return m ? Number(m[1]) : null; })();
   const leadRef = useRef(null); // the same, for a missed call recorded later by its timer
   const [checked, setChecked] = useState(null); // the digits whose lookup has answered
   const lookingUp = useRef(null); // the digits being looked up (a ref: setting it must not run the lookup again)
@@ -385,7 +389,7 @@ export function PhoneProvider({ children, tracked = false }) {
     (number, who, { fromLink = false } = {}) => {
       const tel = telOf(number);
       if (!tel || ringingRef.current) return;
-      const lineId = line.call(tel, { leadId: who?.id ?? null, callerId: callerId || null });
+      const lineId = line.call(tel, { leadId: who?.id ?? null, callerId: callerId || null, areaLeadId: pageLead });
       // A phone link pressed is already reported by the activity tracker; one dialed here is reported now.
       if (!fromLink) report(who?.id);
       setControls({ muted: false, held: false, recording: false, keys: false });
@@ -394,7 +398,7 @@ export function PhoneProvider({ children, tracked = false }) {
       setCall({ number: dialable(number), lead: who ?? null, startedAt: at, answeredAt: line.can.answered ? null : at, dir: "out", lineId });
       setNow(Date.now());
     },
-    [line, report, callerId]
+    [line, report, callerId, pageLead]
   );
 
   // End: kept under Recent, then a blank keypad for the next call (Sean, Oct 2026); a lead's Call button calls again.
@@ -846,7 +850,7 @@ export function PhoneProvider({ children, tracked = false }) {
                     {active && controls.keys && keysSent ? (
                       <div className="mt-0.5 font-semibold tracking-[0.2em] text-foreground tabular-nums" data-phone-keys-sent title="Keys sent on this call">{keysSent}</div>
                     ) : null}
-                    {line.id === "twilio" && !active ? <CallerIdPicker value={callerId} onChange={setCallerId} leadId={lead?.id ?? null} /> : null}
+                    {line.id === "twilio" && !active ? <CallerIdPicker value={callerId} onChange={setCallerId} leadId={lead?.id ?? pageLead} /> : null}
                   </div>
 
                   {active && !controls.keys ? (

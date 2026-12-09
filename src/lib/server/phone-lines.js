@@ -8,6 +8,7 @@ import "server-only";
 import { areaCode } from "@/lib/project-info";
 import { DEFAULT_ATTENDANT_GREETING, defaultPersonalGreeting, e164, extensionDigits, pickCallerId } from "@/lib/phone-lines";
 import { CALLS_ROLES } from "@/lib/server/twilio";
+import { resolveInfoProject } from "@/features/project-info/server";
 
 export const GREETINGS_BUCKET = "voicemail-greetings";
 
@@ -86,21 +87,22 @@ export async function boxPeople(db, box) {
 }
 
 /**
- * The caller ID a call from the browser goes out with (pickCallerId): the one asked for, else the local line in
- * the area code of the lead's project's office (or, without one, its appointment project's), else `fallback`.
+ * The caller ID a call from the browser goes out with (pickCallerId): the one asked for, else the local line in the
+ * area code of the office its lead's Project Info shows, else `fallback`. The same project Project Info reads
+ * (resolveInfoProject: a DB dev project's appointment project, unless it keeps its own; Sean, Dec 2026: a WI call went
+ * out from the company number while Project Info said 262, the DB dev project's own phone being another); that one's
+ * phone, else the other's.
  */
 export async function callerIdFor(db, { requested, leadId, fallback }) {
   const lines = await phoneLines(db);
   let code = null;
   if (db && leadId && lines.some((l) => l.kind === "local")) {
     const { data: lead } = await db.from("leads").select("project_id").eq("id", leadId).maybeSingle();
-    const { data: project } = lead?.project_id ? await db.from("projects").select("phone, appt_project_id").eq("id", lead.project_id).maybeSingle() : { data: null };
-    code = areaCode(project?.phone);
-    if (!code && project?.appt_project_id) {
-      const { data: appt } = await db.from("projects").select("phone").eq("id", project.appt_project_id).maybeSingle();
-      code = areaCode(appt?.phone);
-    }
+    const shown = lead?.project_id ? await resolveInfoProject(db, lead.project_id).catch(() => null) : null;
+    const ids = [...new Set([shown?.id, lead?.project_id, shown?.tied?.id].filter(Boolean))];
+    const { data: phones } = ids.length ? await db.from("projects").select("id, phone").in("id", ids) : { data: [] };
+    const phoneOf = new Map((phones ?? []).map((p) => [p.id, p.phone]));
+    code = ids.map((id) => areaCode(phoneOf.get(id))).find(Boolean) ?? null;
   }
-  // With the project's area code, so the phone can say when no line has it (Sean, Dec 2026).
   return { ...pickCallerId({ lines, requested, areaCode: code, fallback }), areaCode: code };
 }
