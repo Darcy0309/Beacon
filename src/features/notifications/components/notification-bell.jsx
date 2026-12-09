@@ -38,6 +38,11 @@ const desktop = { current: new Map() };
 // The newest notification seen (read or not), and whose: those after it are new. Kept here too, so a page change or the
 // effect starting again doesn't skip what came in meanwhile.
 const seen = { me: null, id: null };
+// The list and count as last shown, kept across page changes too: a new page starts with them and only asks what's
+// newer (one small query), reading the whole list again only when the last full read is over a minute old. The live
+// feed tells of anything new or read meanwhile (roadmap step 5, Dec 2026: three queries on every page change before).
+const kept = { me: null, items: [], unread: 0, at: 0 };
+const KEPT_MS = 60_000;
 
 /** The offer to turn desktop notifications on (desktop.js offerDesktopOnce): up until answered or closed. */
 const offerDesktop = (turnOn) =>
@@ -91,8 +96,8 @@ export default function NotificationBell() {
   const { user } = useRole();
   const me = user?.id ?? null;
   const supabase = useMemo(() => createClient(), []);
-  const [items, setItems] = useState([]);
-  const [unread, setUnread] = useState(0);
+  const [items, setItems] = useState(() => (kept.me === me ? kept.items : []));
+  const [unread, setUnread] = useState(() => (kept.me === me ? kept.unread : 0));
   // null when shut; "hover" or "click" for how it was opened.
   const [openedBy, setOpenedBy] = useState(null);
   const open = openedBy !== null;
@@ -108,7 +113,7 @@ export default function NotificationBell() {
     if (event === "notification") liveRef.current?.fresh();
     else liveRef.current?.onFocus();
   });
-  const loaded = useRef(false);
+  const loaded = useRef(kept.me === me && kept.at > 0);
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
   const hoverTimer = useRef(null);
@@ -179,6 +184,7 @@ export default function NotificationBell() {
     }
     if (!count.error) {
       loaded.current = true;
+      if (!list.error) Object.assign(kept, { me, at: Date.now() });
       setUnread(count.count ?? 0);
       if (!count.count) stale(new Set());
     }
@@ -195,6 +201,9 @@ export default function NotificationBell() {
   useEffect(() => {
     if (!me) setTabCount(0);
   }, [me]);
+  useEffect(() => {
+    if (me && kept.me === me) Object.assign(kept, { items, unread });
+  }, [me, items, unread]);
 
   // "Mark all read" changes many rows at once; count again once they settle.
   const reloadSoon = useCallback(() => {
@@ -313,7 +322,7 @@ export default function NotificationBell() {
 
     (async () => {
       await fresh();
-      await load();
+      if (kept.me !== me || Date.now() - kept.at > KEPT_MS) await load();
     })();
 
     // No asking every few seconds (Dec 2026): the live feed (live.js) says when one comes or one is read; and it all

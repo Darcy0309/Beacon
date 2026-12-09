@@ -41,6 +41,20 @@ try {
   const after = await asked(admin);
   check("a page left alone for 15 seconds asks the server nothing", after - before === 0, `${after - before} requests`);
 
+  section("A page change");
+  // Roadmap step 5 (Dec 2026): the bell mounts afresh on each page, and read its list and count again each time.
+  const notifReads = () => admin.ev(`performance.getEntriesByType('resource').filter((e) => /\\/rest\\/v1\\/notifications/.test(e.name)).length`);
+  const counted0 = await bellLabel();
+  const reads0 = await notifReads();
+  await admin.ev(`document.querySelector('a[href="/leads"]')?.click()`);
+  await until(async () => (await admin.path()) === "/leads", { timeout: 8000 });
+  await sleep(2500);
+  const reads1 = await notifReads();
+  check("asks for notifications once at most (only what's newer)", reads1 - reads0 <= 1, `${reads1 - reads0} reads`);
+  check("…and the bell keeps its count", (await bellLabel()) === counted0, `${counted0} -> ${await bellLabel()}`);
+  notify(`${TAG} after the page change`);
+  check("…and still hears a new one at once", Boolean(await until(async () => (await bellLabel()) !== counted0, { timeout: 4000 })), await bellLabel());
+
   section("A tab out of sight, in a browser without Web Push, keeps listening");
   // Sean, Dec 2026: "make sure I see notifications when I'm not in this tab". Letting the websocket go is only for a
   // browser whose push worker shows what comes meanwhile (desktop.js pushCovers()); this one has none.
