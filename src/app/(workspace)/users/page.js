@@ -1,4 +1,4 @@
-import { UserPlus, ShieldCheck, Users, KeyRound, Mail, ArrowRightLeft } from "lucide-react";
+import { UserPlus, ShieldCheck, Users, KeyRound, Mail, ArrowRightLeft, LogIn } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import EditName from "@/components/shared/edit-name";
 import ToneBadge from "@/components/shared/tone-badge";
@@ -6,6 +6,7 @@ import RowActions from "@/components/shared/row-actions";
 import UserForm from "@/features/users/components/user-form";
 import TempPasswordForm from "@/features/users/components/temp-password-form";
 import HandOverForm from "@/features/users/components/hand-over-form";
+import SignInAsForm from "@/features/users/components/sign-in-as-form";
 import { getCurrentUser } from "@/lib/server/session";
 import StatTile from "@/components/shared/stat-tile";
 import SectionHeader from "@/components/shared/section-header";
@@ -128,6 +129,10 @@ export default async function UsersPage({ searchParams }) {
                       onResendInvite={awaitingInvite(u.raw) ? resendInvitation : undefined}
                       inviteSent={Boolean(u.raw.auth_id)}
                       forms={[
+                        // An administrator sees their account as they do (Sean, Dec 2026, from Mike): not another administrator's,
+                        // and only one that is active with a sign-in; not while already viewing as someone.
+                        ...(me?.role === "admin" && !me?.viewingAs && u.raw.role !== "admin" && u.raw.status === "active" && u.raw.auth_id
+                          ? [{ key: "signinas", label: "Sign in as", icon: <LogIn />, element: <SignInAsForm user={{ id: u.id, name: u.name }} /> }] : []),
                         ...(u.id === me?.id || u.raw.status === "disabled" ? [] : [{ key: "temp", label: "Set temporary password", icon: <KeyRound />, element: <TempPasswordForm user={{ id: u.id, name: u.name }} /> }]),
                         // A member of staff's work to another, when they leave (Sean, Oct 2026): disabled already, or about to be.
                         ...(u.id === me?.id || u.raw.role === "client" ? [] : [{ key: "handover", label: "Hand over work", icon: <ArrowRightLeft />, element: <HandOverForm user={{ id: u.id, name: u.name }} staff={staff} /> }]),

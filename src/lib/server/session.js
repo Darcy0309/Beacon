@@ -7,6 +7,7 @@ import { fullName, initialsOf, shortName } from "@/lib/format";
 import { one } from "@/lib/server/query-helpers";
 import { AUTH_ID_HEADER } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { readViewAs } from "@/lib/server/view-as";
 
 /**
  * The signed-in user's profile, or null when signed out.
@@ -47,8 +48,12 @@ export const getCurrentUser = cache(async function getCurrentUser() {
     ? ((await supabase.rpc("my_select")).data?.[0] ?? null)
     : null;
 
+  // An administrator signed in as them (lib/server/view-as.js): who, for the banner.
+  const viewAs = await readViewAs(authId);
+
   return {
     ...data,
+    viewingAs: viewAs ? { adminName: viewAs.admin.name } : null,
     salesRep,
     signatureSelect: select ? { plan: select.plan, startsOn: select.starts_on, endsOn: select.ends_on, ended: Boolean(select.ended) } : null,
     company: one(data.company),

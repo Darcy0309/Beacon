@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { check, currentAppUser, fail, idFrom, logActivity, ok } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { schemas } from "@/lib/validate";
+import { viewingAsNow } from "@/lib/server/view-as";
 
 const MESSAGE_ROLES = ["admin", "manager", "agent", "client"];
 
@@ -44,6 +45,8 @@ export async function sendNotification(prevState, formData) {
 export async function markNotificationRead(formData) {
   const id = idFrom(formData);
   if (!id) return fail("Missing id.");
+  // An administrator viewing as them (lib/server/view-as.js) leaves them unread, for them to see.
+  if (await viewingAsNow()) return ok({ id });
   const supabase = await createClient();
   const { error } = await supabase
     .from("notifications")
@@ -168,6 +171,7 @@ export async function searchGifs(q = "") {
 export async function markThreadRead(formData) {
   const id = idFrom(formData);
   if (!id) return fail("Missing id.");
+  if (await viewingAsNow()) return ok({ id });
   const supabase = await createClient();
   const me = await currentAppUser(supabase);
   if (!me) return fail("You are signed out.");
@@ -196,6 +200,7 @@ export async function markThreadRead(formData) {
 
 /** Mark everything in your inbox read. */
 export async function markAllNotificationsRead() {
+  if (await viewingAsNow()) return ok();
   const supabase = await createClient();
   const me = await currentAppUser(supabase);
   if (!me) return fail("You are signed out.");

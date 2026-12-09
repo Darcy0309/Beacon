@@ -4,6 +4,8 @@ import { IDLE_CHOICES, IDLE_COOKIE } from "@/lib/idle";
 import { logActivity } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { safeInternalPath } from "@/lib/validate";
+import { VIEW_AS_COOKIE, readViewAsValue } from "@/lib/server/view-as";
+import { endViewAs } from "@/lib/server/view-as-end";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,11 @@ export const dynamic = "force-dynamic";
 export async function POST(request) {
   const form = await request.formData().catch(() => new FormData());
   const idle = form.get("idle") === "1";
+  // An administrator signed in as someone (lib/server/view-as.js): back to their own account. Never the other person's
+  // every session, as a Sign out of their own would be.
+  if (readViewAsValue((await cookies()).get(VIEW_AS_COOKIE)?.value)) {
+    return NextResponse.redirect(new URL(await endViewAs(), request.url), 303);
+  }
   const supabase = await createClient();
   await logActivity(supabase, idle ? "sign_out.idle" : "sign_out").catch(() => {});
   await supabase.auth.signOut(idle ? { scope: "local" } : undefined).catch(() => {});

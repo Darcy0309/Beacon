@@ -9,6 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 const ACTION_LABEL = {
   sign_in: "Signed in",
   sign_out: "Signed out",
+  "user.sign_in_as": "Signed in as another user",
+  "user.sign_in_as_end": "Went back to their own account",
   "mfa.enable": "Turned on two-factor",
   "mfa.disable": "Turned off two-factor",
   "notification.send": "Sent a notification",

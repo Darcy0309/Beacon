@@ -203,6 +203,8 @@ export function syncPush({ force = false } = {}) {
   push.syncing = (async () => {
     push.failed = false;
     if (!pushSupported() || desktopPermission() !== "granted" || store.get(OFF_KEY) === "1") return false;
+    // An administrator signed in as someone (lib/server/view-as.js): this browser is never theirs to alert.
+    if (/(?:^|;\s*)lh_as_view=1(?:;|$)/.test(document.cookie)) return false;
     const key = await serverKey();
     if (!key) return false;
     try {

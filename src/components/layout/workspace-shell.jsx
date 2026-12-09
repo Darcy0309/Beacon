@@ -18,6 +18,7 @@ import { PhoneProvider } from "@/features/phone/phone";
 import NavigationProgress from "@/components/layout/navigation-progress";
 import ScreenTrail from "@/components/layout/screen-trail";
 import LiveFeed from "@/features/notifications/components/live-feed";
+import ViewAsBanner from "@/components/layout/view-as-banner";
 
 /**
  * The chrome around every workspace page: sidebar, access checks, and the
@@ -57,13 +58,16 @@ export default function WorkspaceShell({ children }) {
   // just says so plainly instead of rendering an empty screen.
   const denied = mayOpen(path, role, user) === false && !(invited && path === "/security");
 
+  // An administrator signed in as them (lib/server/view-as.js): none of what only their own use should do.
+  const viewing = Boolean(user?.viewingAs);
   // Time worked counts for the people paid by it: account managers and agents.
-  const tracked = (role === "manager" || role === "agent") && user?.status === "active";
+  const tracked = !viewing && (role === "manager" || role === "agent") && user?.status === "active";
   // Signed out after a time without activity (Settings): everyone but administrators.
-  const guarded = Boolean(user) && idleLimitFor(role) != null;
+  const guarded = !viewing && Boolean(user) && idleLimitFor(role) != null;
 
-  // The phone, for the staff who call: administrators, account managers and agents.
-  const calls = ["admin", "manager", "agent"].includes(role) && user?.status === "active";
+  // The phone, for the staff who call: administrators, account managers and agents. Not while viewing as one of them:
+  // it would ring here for their calls.
+  const calls = !viewing && ["admin", "manager", "agent"].includes(role) && user?.status === "active";
 
   const shell = (
     <div className="flex min-h-svh">
@@ -74,6 +78,7 @@ export default function WorkspaceShell({ children }) {
       {tracked ? <ActivityTracker /> : null}
       {guarded ? <IdleGuard /> : null}
       <ExpandRowGuard />
+      {viewing ? <ViewAsBanner name={user.name || user.email} adminName={user.viewingAs.adminName} /> : null}
       <AppSidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
         {denied ? <NoAccess /> : children}
