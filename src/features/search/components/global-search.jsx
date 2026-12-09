@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigationRouter } from "@/components/layout/navigation-progress";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -21,6 +21,8 @@ const MIN_CHARS = 2;
 const DEBOUNCE_MS = 150;
 // A term searched a moment ago shows again at once (typing back over it, opening the palette again).
 const RECENT_MS = 30_000;
+// How long the chosen result rests before its page is fetched ahead.
+const PREFETCH_REST_MS = 350;
 const recent = new Map();
 // What can be searched, and a page each kind opens: a role sees only the kinds it can open.
 const GROUPS = [
@@ -156,16 +158,20 @@ export default function GlobalSearch() {
     };
   }, [q]);
 
+  // The field answers each key at once; the list below it follows when there's a moment (Sean, Dec 2026: "the only
+  // field that still lags is the search field"): typing never waits on the results redrawing.
+  const shownQ = useDeferredValue(q);
+
   // Pages whose name matches, limited to what this role can open (and only
   // once a search would run too, so nothing is listed while the hint shows).
   const pages = useMemo(() => {
-    const term = q.trim().toLowerCase();
+    const term = shownQ.trim().toLowerCase();
     if (term.length < MIN_CHARS) return [];
     return navGroups
       .flatMap((g) => g.items)
       .filter((i) => showsItem(i, role, user) && i.label.toLowerCase().includes(term))
       .slice(0, 4);
-  }, [q, role, user]);
+  }, [shownQ, role, user]);
 
   // The results, a group each: matching pages first, then each kind of record.
   const sections = useMemo(
@@ -203,27 +209,84 @@ export default function GlobalSearch() {
   useEffect(() => {
     if (open) prefetched.current.clear();
   }, [open]);
+  // Once the choice rests a moment: not for each result that is first for an instant while someone types.
   useEffect(() => {
     if (!open || !chosen) return;
     const item = [...sections.flatMap((g) => g.items), ...jump].find((i) => i.key === chosen);
     if (!item?.href || prefetched.current.has(item.href)) return;
-    prefetched.current.add(item.href);
-    // A record found (a lead, a client…): its whole page, so it opens with its details already there. A
-    // page of the app: up to its loading screen, as its link in the side menu does.
-    router.prefetch(item.href, item.key.startsWith("page:") || item.key.startsWith("jump:") ? undefined : { kind: "full" });
+    const t = setTimeout(() => {
+      prefetched.current.add(item.href);
+      // A record found (a lead, a client…): its whole page, so it opens with its details already there. A
+      // page of the app: up to its loading screen, as its link in the side menu does.
+      router.prefetch(item.href, item.key.startsWith("page:") || item.key.startsWith("jump:") ? undefined : { kind: "full" });
+    }, PREFETCH_REST_MS);
+    return () => clearTimeout(t);
   }, [open, chosen, sections, jump, router]);
 
-  const go = (item) => {
+  const go = useCallback((item) => {
     if (!item) return;
     setOpen(false);
     router.push(item.href);
-  };
+  }, [router]);
 
-  const term = q.trim();
+  const term = shownQ.trim();
   let status = null;
   if (error) status = error;
   else if (term.length < MIN_CHARS) status = "idle";
   else if (found === 0) status = loading ? "Searching…" : `No matches for “${term}”.`;
+
+  // New results: the first is chosen, as cmdk would on a key typed. The list follows typing a moment late
+  // (useDeferredValue above), so cmdk's own choice was made on the list before and would point at nothing.
+  const firstKey = status === "idle" ? jump[0]?.key ?? "" : status ? "" : sections[0]?.items[0]?.key ?? "";
+  useEffect(() => {
+    setChosen(firstKey);
+  }, [firstKey, sections, status]);
+
+  // The results, redrawn only when they change: not for each key typed (the field shows those at once).
+  const results = useMemo(() => (
+      <div id="global-search-results">
+        <Command.List className="max-h-[60vh] overflow-y-auto scroll-py-2 p-2">
+          {status === "idle" ? (
+            <>
+              {/* Before anything is typed: say what can be found, and offer the way there. */}
+              <div className="px-3 pb-2 pt-4 text-center">
+                <p className="text-sm text-muted-foreground">Type at least two letters to search across</p>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  {searchable.map(([key, label, Icon]) => (
+                    <span key={key} data-search-kind={key} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--panel-border)] bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground">
+                      <Icon className="size-3.5 text-primary" /> {label}
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs text-muted-foreground">Every word counts: “sean fitzgerald”, “drain llc”, or a phone number however it is written.</p>
+              </div>
+              {jump.length ? (
+                <Command.Group heading={<span data-jump-group className="eyebrow">Jump to</span>} className={GROUP}>
+                  {jump.map((item) => <Result key={item.key} item={item} onPick={go} />)}
+                </Command.Group>
+              ) : null}
+            </>
+          ) : status ? (
+            <p className="px-3 py-8 text-center text-sm text-muted-foreground" aria-live="polite">{status}</p>
+          ) : (
+            sections.map((g) => (
+              <Command.Group
+                key={g.key}
+                className={GROUP}
+                heading={
+                  <span data-search-group={g.key} className="flex items-baseline justify-between">
+                    <span className="eyebrow">{g.label}</span>
+                    {g.count ? <span className="text-[0.66rem] tabular-nums text-muted-foreground" data-group-count>{g.count}</span> : null}
+                  </span>
+                }
+              >
+                {g.items.map((item) => <Result key={item.key} item={item} onPick={go} />)}
+              </Command.Group>
+            ))
+          )}
+        </Command.List>
+      </div>
+  ), [status, sections, jump, searchable, go]);
 
   return (
     <>
@@ -256,7 +319,7 @@ export default function GlobalSearch() {
         <DialogPrimitive.Portal key="search" forceMount>
           <DialogPrimitive.Overlay forceMount asChild>
             <motion.div
-              className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[3px]"
+              className="fixed inset-0 z-50 bg-black/60"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1, transition: { duration: 0.18 } }}
               exit={{ opacity: 0, transition: { duration: 0.14 } }}
@@ -272,8 +335,10 @@ export default function GlobalSearch() {
             }}
           >
           <motion.div
-            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -14, scale: 0.97, filter: "blur(6px)" }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: { type: "spring", stiffness: 460, damping: 34 } }}
+            // Opacity and movement only: a blur in the animation left a filter on the palette, so each key typed redrew
+            // all of it through the filter; and no blur on the page behind (Dec 2026, a slow computer's lag).
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -14, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 460, damping: 34 } }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
             className="pointer-events-auto w-full max-w-xl overflow-hidden rounded-xl border bg-card text-card-foreground shadow-[0_24px_70px_-20px_rgb(0_0_0/0.6)] outline-none"
           >
@@ -326,48 +391,7 @@ export default function GlobalSearch() {
                 </label>
               </div>
 
-              <div id="global-search-results">
-                <Command.List className="max-h-[60vh] overflow-y-auto scroll-py-2 p-2">
-                  {status === "idle" ? (
-                    <>
-                      {/* Before anything is typed: say what can be found, and offer the way there. */}
-                      <div className="px-3 pb-2 pt-4 text-center">
-                        <p className="text-sm text-muted-foreground">Type at least two letters to search across</p>
-                        <div className="mt-3 flex flex-wrap justify-center gap-2">
-                          {searchable.map(([key, label, Icon]) => (
-                            <span key={key} data-search-kind={key} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--panel-border)] bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground">
-                              <Icon className="size-3.5 text-primary" /> {label}
-                            </span>
-                          ))}
-                        </div>
-                        <p className="mt-3 text-xs text-muted-foreground">Every word counts: “sean fitzgerald”, “drain llc”, or a phone number however it is written.</p>
-                      </div>
-                      {jump.length ? (
-                        <Command.Group heading={<span data-jump-group className="eyebrow">Jump to</span>} className={GROUP}>
-                          {jump.map((item) => <Result key={item.key} item={item} onPick={go} />)}
-                        </Command.Group>
-                      ) : null}
-                    </>
-                  ) : status ? (
-                    <p className="px-3 py-8 text-center text-sm text-muted-foreground" aria-live="polite">{status}</p>
-                  ) : (
-                    sections.map((g) => (
-                      <Command.Group
-                        key={g.key}
-                        className={GROUP}
-                        heading={
-                          <span data-search-group={g.key} className="flex items-baseline justify-between">
-                            <span className="eyebrow">{g.label}</span>
-                            {g.count ? <span className="text-[0.66rem] tabular-nums text-muted-foreground" data-group-count>{g.count}</span> : null}
-                          </span>
-                        }
-                      >
-                        {g.items.map((item) => <Result key={item.key} item={item} onPick={go} />)}
-                      </Command.Group>
-                    ))
-                  )}
-                </Command.List>
-              </div>
+              {results}
             </Command>
 
             <div className="flex items-center gap-4 border-t border-[var(--panel-border)] px-4 py-2 text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
