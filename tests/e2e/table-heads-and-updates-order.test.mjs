@@ -71,6 +71,22 @@ try {
   const paged = await list(`const b = box.getBoundingClientRect(), h = head.getBoundingClientRect(); return { up: b.top < bar, at: Math.round(h.top - bar), inBox: h.bottom <= b.bottom + 1 };`);
   check("…the page taking it up past the top bar, the header row just under the bar", paged.up ? Math.abs(paged.at) <= 1 && paged.inBox : true, JSON.stringify(paged));
 
+  // Sean, Dec 2026, on Appointments: "lock the header row including the filter buttons so they're visible as you scroll".
+  section("Appointments: the filters and column names stay in view");
+  await admin.go(`/appointments?from=2026-05-01&to=${today}&client=${company}`, 5000);
+  await until(() => admin.ev(`document.querySelectorAll('[data-appt-row]').length === ${N}`), { timeout: 15000 });
+  const appts = () => admin.ev(`(() => { const head = document.querySelector('[data-appointments-head]'); const h = head.getBoundingClientRect();
+    const bar = document.querySelector('[data-topbar-frame]').getBoundingClientRect().bottom;
+    return { at: Math.round(h.top - bar), filters: !!head.querySelector('[data-appointment-filters]'), cols: /company/i.test(head.innerText), card: Math.round(head.closest('[data-card]').getBoundingClientRect().top - bar) }; })()`);
+  await admin.ev("window.scrollTo(0, document.documentElement.scrollHeight / 2)");
+  await sleep(400);
+  const mid = await appts();
+  check("scrolled down the list: the filters and column names just under the top bar", mid.card < 0 && Math.abs(mid.at) <= 1 && mid.filters && mid.cols, JSON.stringify(mid));
+  check("…the filters still work from there", Boolean(await admin.ev(`(() => { const b = document.querySelector('[data-appointments-head] [data-appointment-filters] button'); const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button') === b; })()`)));
+  await admin.ev("window.scrollTo(0, 0)");
+  await sleep(400);
+  check("…and back in place at the top", (await admin.ev(`document.querySelector('[data-appointments-head]').style.transform`)) === "");
+
   section("Projects: the same, and Contract Value in whole dollars");
   await admin.go(`/projects?client=${encodeURIComponent(`${TAG} Strong Tower`)}`, 5000);
   const tile = await until(() => admin.ev(`[...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim() === 'Contract Value')?.closest('[class*=card], section, div')?.parentElement?.innerText ?? null`));

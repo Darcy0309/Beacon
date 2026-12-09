@@ -16,6 +16,7 @@ export default function TableHeadFollow({ head: selector = ":scope > table > the
     const box = ref.current?.parentElement;
     if (!box) return;
     let frame = 0;
+    let shift = 0; // how far the head is moved now
     const place = () => {
       frame = 0;
       const head = box.querySelector(selector);
@@ -23,7 +24,10 @@ export default function TableHeadFollow({ head: selector = ":scope > table > the
       const bar = document.querySelector("[data-topbar-frame]");
       const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
       const r = box.getBoundingClientRect();
-      const by = Math.min(Math.max(0, top - r.top), Math.max(0, r.height - head.offsetHeight));
+      // Where the head sits in the box unmoved: not always its top (Appointments has its title above the filters).
+      const at = head.getBoundingClientRect().top - shift - r.top;
+      const by = Math.min(Math.max(0, top - r.top - at), Math.max(0, r.height - at - head.offsetHeight));
+      shift = by > 0 ? Math.round(by) : 0;
       const next = by > 0 ? `translateY(${Math.round(by)}px)` : "";
       if (head.style.transform !== next) head.style.transform = next;
     };

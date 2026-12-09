@@ -17,6 +17,7 @@ import { addDays, daysBetween, formatRange, fromIso, isIsoDate } from "@/lib/dat
 import Link from "@/components/shared/intent-link";
 import ParamSelect from "@/components/shared/param-select";
 import DateRangePicker from "@/components/shared/date-range-picker";
+import TableHeadFollow from "@/components/ui/table-head-follow";
 import { getCurrentUser } from "@/lib/server/session";
 import { getLookups } from "@/lib/server/lookups";
 
@@ -191,6 +192,10 @@ export default async function AppointmentsPage({ searchParams }) {
               />
             ) : null}
           />
+          {/* The filters and the column names stay in view as the list scrolls (Sean, Dec 2026: "lock the header row
+              including the filter buttons so they're visible as you scroll down a list"); a client's list pins its own. */}
+          {list.clientRows ? null : <TableHeadFollow head=":scope > [data-appointments-head]" />}
+          <div className="relative z-10 bg-card" data-appointments-head>
           {/* Filters: the appointment days, then client, project, who set it and status. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--panel-border)] px-5 py-3" data-appointment-filters>
             <form action="/appointments" className="inline-flex items-center gap-2">
@@ -225,11 +230,13 @@ export default async function AppointmentsPage({ searchParams }) {
               <p className="p-8 text-center text-sm text-muted-foreground">No appointments match these filters.</p>
             )
           ) : null}
-          {list.clientRows ? null : list.rows.length ? (
+          {list.clientRows || !list.rows.length ? null : (
             <div className="hidden grid-cols-[4rem_minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1fr)_9.5rem_minmax(0,1fr)_1.5rem] gap-x-4 border-b border-[var(--panel-border)] py-2 pl-5 pr-3 text-[0.6rem] font-bold uppercase tracking-[0.12em] text-muted-foreground lg:grid">
               {COLUMNS.map((c) => <span key={c} className={c === "Status" ? "text-center" : c === "Set by" ? "text-right" : undefined}>{c}</span>)}
             </div>
-          ) : (
+          )}
+          </div>
+          {list.clientRows ? null : list.rows.length ? null : (
             <p className="p-8 text-center text-sm text-muted-foreground">
               {custom || Object.values(chosen).some(Boolean) ? "No appointments match these filters." : "No appointments scheduled in the next 7 days."}
             </p>
