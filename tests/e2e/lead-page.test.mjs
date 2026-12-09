@@ -215,8 +215,13 @@ try {
   section("A call-back reminder, on my own calendar");
   const reminder = Number(sql(`insert into public.reminders (lead_id, user_id, remind_at, note) values (${lead}, ${SEAN}, now() + interval '1 day', 'Ask for Bob') returning id`));
   await sean.go(`/leads/${lead}`, 5000);
+  // The list is in the call-back reminder's window, in the top bar (Dec 2026).
+  await until(() => sean.ev(`!!document.querySelector('[data-reminders-button]')`));
+  await sean.mouseClick("[data-set-reminder]");
   const links = await until(() => sean.ev(`(() => { const r = document.querySelector('[data-reminder="${reminder}"] [data-reminder-calendar]'); return r ? [...r.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]) : null; })()`));
   check("it can be added to Google, Outlook or the calendar on a phone or desktop", JSON.stringify((links ?? []).map((l) => l[0])) === JSON.stringify(["Google", "Outlook", "Apple"]), JSON.stringify(links));
+  await sean.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until(() => sean.ev(`!document.querySelector('[role=dialog]')`));
   const ics = await fetch(`${APP_URL}/api/reminders/${reminder}/ics`, { headers: { cookie } });
   const icsText = (await ics.text()).replace(/\r\n /g, "");
   check("…the file a calendar opens: the call back, with the lead to open", /text\/calendar/.test(ics.headers.get("content-type") ?? "") && icsText.includes(`SUMMARY:Call back: ${TAG} Medford Knife and Tool`) && icsText.includes(`/leads/${lead}`), icsText.slice(0, 300));

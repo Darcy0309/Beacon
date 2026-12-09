@@ -57,6 +57,9 @@ try {
   check(`${day} at ${label} on my clock: taken`, id > 0, await sean.ev("document.querySelector('[role=dialog]')?.innerText ?? ''"));
   const saved = sql(`select to_char(remind_at at time zone '${HNL}', 'FMHH12:MI AM') || '|' || time_zone from public.reminders where id = ${id}`);
   check("…read on my clock, the zone kept", saved === `${label}|${HNL}`, saved);
+  // The list is in the call-back reminder's window, in the top bar (Dec 2026).
+  await when(sean, `!!document.querySelector('[data-reminders-button]') && !document.querySelector('[role=dialog]')`);
+  await sean.mouseClick("[data-set-reminder]");
   const listed = (await when(sean, `document.querySelector('[data-reminder="${id}"]')?.innerText ?? null`)) ?? "";
   check("…listed at my time, the zone named", listed.includes(`${label} HST`) && /Call Mike/.test(listed), listed);
 

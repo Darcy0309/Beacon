@@ -28,7 +28,6 @@ import { reminderEvent } from "@/lib/reminder-event";
 import { stampIn } from "@/lib/own-clock";
 import { publicOrigin } from "@/lib/origin";
 import ProjectCalendar from "@/features/calendar/components/project-calendar";
-import ScrollColumn from "@/components/shared/scroll-column";
 import UpdateStatus from "@/features/appointments/components/update-status";
 import { getLeadAppointmentUpdates, getLeadAppointments } from "@/features/appointments/queries";
 import { dueLine, lineLabel, money, statusColor, statusLabel } from "@/lib/appointment-updates";
@@ -329,6 +328,22 @@ export default async function LeadSheet({ params, searchParams }) {
     : null;
 
   const canRecord = admin || r.assigned?.id === me?.id || Boolean(inProject) || Boolean(followUp);
+  // The call-back reminder: a button in the top bar for staff (Dec 2026), the client's own card beside their Call Result.
+  const reminder = canRecord || client ? (
+    <ReminderCard
+      leadId={lead.id}
+      company={lead.co}
+      client={client}
+      compact={!client}
+      // Soonest first: the button names the next one.
+      upcoming={activity.reminders.filter((m) => !m.sent && m.userId === me?.id).sort((a, b) => String(a.remindAt).localeCompare(String(b.remindAt))).map((m) => ({
+        // On the clock it was set on (Nov 2026), its zone named when not the business's.
+        id: m.id, when: stampIn(m.remindAt, m.timeZone, tz), note: m.note,
+        // To put on my own calendar, with the lead to open from it.
+        links: calendarLinks(reminderEvent({ remindAt: m.remindAt, note: m.note, lead: { id: lead.id, company_name: lead.co, ...r }, origin }), `${origin}/api/reminders/${m.id}/ics`),
+      }))}
+    />
+  ) : null;
   // Who decides a Special Pay request on it: the Sales Rep of its project's client (else the administrators).
   const salesRep = one(r.project?.company)?.sales_rep_id ?? null;
   // A Text button by each number (Nov 2026): when the Conversation's box can text from here.
@@ -435,7 +450,15 @@ export default async function LeadSheet({ params, searchParams }) {
           <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
             <BackLink href={back.href} label={back.label} />
             {/* A lead the client can't use, given to another client (Sean, Oct 2026): administrators and account managers. */}
-            {seesInternal ? <TransferDialog lead={{ id: lead.id, co: lead.co }} /> : null}
+            {seesInternal || canRecord ? (
+              // Beside Transfer (David and Kristy, Dec 2026): Send to a manager and the call-back reminder, up here
+              // rather than over the call result, so the side column needs no "More below".
+              <div className="flex flex-wrap items-center gap-2" data-lead-actions>
+                {seesInternal ? <TransferDialog lead={{ id: lead.id, co: lead.co }} /> : null}
+                {seesInternal && people.length ? <SendLead leadId={lead.id} company={lead.co} people={people} /> : null}
+                {canRecord ? reminder : null}
+              </div>
+            ) : null}
             {/* A name the client doesn't want, off their list and remembered for later lists (Oct 2026): not one with an appointment. */}
             {client && !latestAppt ? <MarkLeadButton leadId={lead.id} /> : null}
           </div>
@@ -708,25 +731,12 @@ export default async function LeadSheet({ params, searchParams }) {
             />
           </Card>
 
-          {/* Right: a call-back reminder, the project's calendar (staff's on top, Sean, Oct 2026: they use it most), then the call result buttons. */}
-          {/* Pinned beside the sheet; with the calendar under it, it scrolls on its own on a short screen. */}
-          {/* Says when there is more below it (Nov 2026: the Call Result hidden under the calendar). */}
-          <ScrollColumn className="space-y-4 lg:col-span-2 xl:sticky xl:top-20 xl:col-span-1 xl:max-h-[calc(100svh-6rem)] xl:overflow-y-auto xl:pb-1" data-side-column>
+          {/* Right: the project's calendar (staff's on top, Sean, Oct 2026: they use it most), then the call result buttons. */}
+          {/* With the page, not in a box of its own that scrolls (David and Kristy, Dec 2026: "we just don't wanna have to
+              deal with more below"): all of it is there, the page's own scroll reaching what's under the screen. */}
+          <div className="space-y-4 lg:col-span-2 xl:col-span-1" data-side-column>
             {hold?.status === "failed" ? <HoldNotice hold={hold} /> : null}
-            {seesInternal && people.length ? <SendLead leadId={lead.id} company={lead.co} people={people} /> : null}
-            {canRecord || client ? (
-              <ReminderCard
-                leadId={lead.id}
-                company={lead.co}
-                client={client}
-                upcoming={activity.reminders.filter((m) => !m.sent && m.userId === me?.id).map((m) => ({
-                  // On the clock it was set on (Nov 2026), its zone named when not the business's.
-                  id: m.id, when: stampIn(m.remindAt, m.timeZone, tz), note: m.note,
-                  // To put on my own calendar, with the lead to open from it.
-                  links: calendarLinks(reminderEvent({ remindAt: m.remindAt, note: m.note, lead: { id: lead.id, company_name: lead.co, ...r }, origin }), `${origin}/api/reminders/${m.id}/ics`),
-                }))}
-              />
-            ) : null}
+            {client ? reminder : null}
             {staff && calendar ? <ProjectCalendar projectId={r.project.id} initial={calendar} today={today} leadLinks /> : null}
             {staff && r.projectType && r.stage !== (r.projectType === "APPT" ? "appt" : "dbdev") ? (
               // The name and its project disagree (the project's type was changed after the name was
@@ -812,7 +822,7 @@ export default async function LeadSheet({ params, searchParams }) {
               </Card>
             ) : null}
             {!staff && calendar ? <ProjectCalendar projectId={r.project.id} initial={calendar} today={today} leadLinks /> : null}
-          </ScrollColumn>
+          </div>
         </div>
 
         {/* Along the bottom: the history. */}

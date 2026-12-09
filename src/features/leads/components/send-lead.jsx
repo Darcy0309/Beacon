@@ -41,7 +41,7 @@ export default function SendLead({ leadId, company, people }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="w-full" data-send-lead><Send /> Send to a manager</Button>
+        <Button type="button" size="sm" variant="outline" data-send-lead><Send /> Send to a manager</Button>
       </DialogTrigger>
       <DialogContent className="max-w-md">
         <DialogHeader>

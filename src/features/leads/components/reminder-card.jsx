@@ -28,8 +28,10 @@ const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: n
  * `upcoming`: [{ id, when, note, links }], `when` already in words, `links`
  * ([{ label, href }]) adding it to one's own calendar: Google, Outlook, or
  * the .ics file (Apple, Outlook on a desktop).
+ * `compact`: a button for the lead sheet's top bar, beside Transfer (David and Kristy, Dec 2026: the side column
+ * needed "More below" to reach the call result), saying when the next one is; the list in its window.
  */
-export default function ReminderCard({ leadId, company, upcoming, client = false }) {
+export default function ReminderCard({ leadId, company, upcoming, client = false, compact = false }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useActionState(setReminder, EMPTY);
@@ -60,56 +62,10 @@ export default function ReminderCard({ leadId, company, upcoming, client = false
       } else toast.error(result.error);
     });
 
-  return (
-    <Card data-reminders className="p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-          <AlarmClock className="size-3.5 text-primary" /> {client ? "Reminder" : "Call-back reminder"}
-        </span>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button size="sm" variant="outline" data-set-reminder>Remind me</Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>{client ? `Remind me about ${company}` : `Remind me to call ${company}`}</DialogTitle>
-              <DialogDescription>
-                {client
-                  ? "It goes on your Lighthouse calendar, and a notification links you back to this lead at the time you choose."
-                  : "A notification will link you back to this lead at the time you choose."}
-              </DialogDescription>
-            </DialogHeader>
-            <form action={formAction} noValidate className="flex flex-col gap-4">
-              <input type="hidden" name="lead_id" value={leadId} />
-              <OwnTimeZoneInput tz={zone.tz} />
-              {problem ? (
-                <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">{problem}</p>
-              ) : null}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.4fr_1fr]">
-                <Field label="Day" required error={fe("remind_date")}>
-                  <DatePicker name="remind_date" required defaultValue={dv("remind_date")} invalid={invalid("remind_date")} aria-label="Reminder day"
-                    min="today" presets={["today", "tomorrow", "nextMonday"]} future />
-                </Field>
-                <Field label="Time" required error={fe("remind_time")} hint={zone.short ? `Your time (${zone.short})` : null}>
-                  <Select name="remind_time" defaultValue={dv("remind_time", "")} aria-invalid={invalid("remind_time")}>
-                    <option value="" disabled>Choose a time</option>
-                    {REMINDER_TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </Select>
-                </Field>
-              </div>
-              <Field label="Note" error={fe("note")} hint={client ? "e.g. Follow up on the quote with Henry" : "e.g. Ask for Henry; he decides on the renewal"}>
-                <Textarea name="note" rows={2} maxLength={300} defaultValue={dv("note")} aria-invalid={invalid("note")} />
-              </Field>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Set reminder"}</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
+  const list = (
+    <>
       {upcoming.length ? (
-        <ul className="mt-2 space-y-1">
+        <ul className={compact ? "space-y-1" : "mt-2 space-y-1"} data-reminders-list>
           {upcoming.map((m) => (
             <li key={m.id} data-reminder={m.id} className="flex items-start justify-between gap-2 rounded-md bg-primary/5 px-2.5 py-1.5 text-xs">
               <span className="min-w-0">
@@ -132,10 +88,83 @@ export default function ReminderCard({ leadId, company, upcoming, client = false
           ))}
         </ul>
       ) : null}
-      <ConfirmDialog open={asking !== null} onOpenChange={(o) => !o && setAsking(null)} pending={cancelling}
-        title="Cancel this reminder?"
-        description={asking ? `${asking.when}${asking.note ? ` · ${asking.note}` : ""}. You will not be reminded${client ? "" : " to call back"}.` : null}
-        confirm="Cancel the reminder" icon={<X />} onConfirm={() => cancel(asking.id)} />
+    </>
+  );
+  const dialog = (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {compact ? (
+          <Button size="sm" variant="outline" data-set-reminder data-reminders-button={upcoming.length || undefined}
+            title={upcoming.length ? `Next call-back: ${upcoming[0].when}` : "Set a call-back reminder"}>
+            <AlarmClock /> {upcoming.length ? <>Call-back <span className="font-semibold tabular-nums">{upcoming[0].when}</span>{upcoming.length > 1 ? <span className="rounded-full bg-primary/15 px-1.5 text-[0.65rem] text-primary">+{upcoming.length - 1}</span> : null}</> : "Call-back reminder"}
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" data-set-reminder>Remind me</Button>
+        )}
+      </DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{client ? `Remind me about ${company}` : `Remind me to call ${company}`}</DialogTitle>
+          <DialogDescription>
+            {client
+              ? "It goes on your Lighthouse calendar, and a notification links you back to this lead at the time you choose."
+              : "A notification will link you back to this lead at the time you choose."}
+          </DialogDescription>
+        </DialogHeader>
+        {compact ? list : null}
+        <form action={formAction} noValidate className="flex flex-col gap-4">
+          <input type="hidden" name="lead_id" value={leadId} />
+          <OwnTimeZoneInput tz={zone.tz} />
+          {problem ? (
+            <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">{problem}</p>
+          ) : null}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.4fr_1fr]">
+            <Field label="Day" required error={fe("remind_date")}>
+              <DatePicker name="remind_date" required defaultValue={dv("remind_date")} invalid={invalid("remind_date")} aria-label="Reminder day"
+                min="today" presets={["today", "tomorrow", "nextMonday"]} future />
+            </Field>
+            <Field label="Time" required error={fe("remind_time")} hint={zone.short ? `Your time (${zone.short})` : null}>
+              <Select name="remind_time" defaultValue={dv("remind_time", "")} aria-invalid={invalid("remind_time")}>
+                <option value="" disabled>Choose a time</option>
+                {REMINDER_TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
+              </Select>
+            </Field>
+          </div>
+          <Field label="Note" error={fe("note")} hint={client ? "e.g. Follow up on the quote with Henry" : "e.g. Ask for Henry; he decides on the renewal"}>
+            <Textarea name="note" rows={2} maxLength={300} defaultValue={dv("note")} aria-invalid={invalid("note")} />
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Set reminder"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+  const asked = (
+    <ConfirmDialog open={asking !== null} onOpenChange={(o) => !o && setAsking(null)} pending={cancelling}
+      title="Cancel this reminder?"
+      description={asking ? `${asking.when}${asking.note ? ` · ${asking.note}` : ""}. You will not be reminded${client ? "" : " to call back"}.` : null}
+      confirm="Cancel the reminder" icon={<X />} onConfirm={() => cancel(asking.id)} />
+  );
+  if (compact) {
+    return (
+      <div data-reminders data-reminders-compact>
+        {dialog}
+        {asked}
+      </div>
+    );
+  }
+  return (
+    <Card data-reminders className="p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+          <AlarmClock className="size-3.5 text-primary" /> {client ? "Reminder" : "Call-back reminder"}
+        </span>
+        {dialog}
+      </div>
+      {list}
+      {asked}
     </Card>
   );
 }

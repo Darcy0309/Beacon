@@ -47,8 +47,8 @@ try {
   check("…with the Email button, to type the address they give", dm[0]?.email && !dm[1]?.call && !dm[2]?.call, JSON.stringify(dm));
 
   section("Setting a reminder");
-  check("Remind me sits above the call results", await sean.ev(`(() => { const r = document.querySelector('[data-reminders]'), b = document.querySelector('button[aria-pressed]');
-    return !!r && !!b && (r.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) > 0; })()`));
+  // In the top bar beside Transfer (David and Kristy, Dec 2026), not over the call result.
+  check("the call-back reminder is in the top bar", await sean.ev(`!!document.querySelector('[data-lead-actions] [data-reminders] [data-set-reminder]') && !document.querySelector('[data-side-column] [data-reminders]')`));
   await sean.mouseClick("[data-set-reminder]");
   await until(() => sean.ev(`!!document.querySelector('[role=dialog] select[name="remind_time"]')`));
   // The time list (long, so it opens with a search box), open in the dialog: the mouse wheel must
@@ -79,8 +79,17 @@ try {
   const own = await sean.ev("Intl.DateTimeFormat().resolvedOptions().timeZone");
   const local = sql(`select to_char(remind_at at time zone ${lit(own)}, 'HH24:MI') || ' ' || ((remind_at at time zone ${lit(own)})::date - (now() at time zone ${lit(own)})::date) || ' ' || time_zone from public.reminders where id = ${id}`);
   check("…for 2:00 PM tomorrow on my own clock", local === `14:00 1 ${own}`, local);
-  const listed = await until(() => sean.ev(`document.querySelector('[data-reminder="${id}"]')?.innerText ?? null`));
-  check("it is listed above the results, with its note", /2:00 PM/.test(listed ?? "") && /Ask for Henry/.test(listed ?? ""), listed);
+  // Once the sheet has refreshed with it.
+  const button = await until(async () => {
+    const t = await sean.ev(`document.querySelector('[data-reminders-button]')?.textContent ?? null`);
+    return /2:00 PM/.test(t ?? "") ? t : null;
+  }, { timeout: 10000 }) ?? (await sean.ev(`document.querySelector('[data-set-reminder]')?.outerHTML ?? null`));
+  check("the button says when the call-back is", /Call-back/.test(button ?? "") && /2:00 PM/.test(button ?? ""), button);
+  await sean.mouseClick("[data-set-reminder]");
+  const listed = await until(() => sean.ev(`document.querySelector('[role=dialog] [data-reminder="${id}"]')?.innerText ?? null`));
+  check("…and opened, it is listed with its note", /2:00 PM/.test(listed ?? "") && /Ask for Henry/.test(listed ?? ""), listed);
+  await sean.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until(() => sean.ev(`!document.querySelector('[role=dialog]')`));
   const row = await sean.ev(`document.querySelector('[data-reminder-row]')?.innerText ?? ''`);
   check("…and in the call history", /Call-back reminder/.test(row) && /Sean Fitzgerald/.test(row) && /Ask for Henry/.test(row), row);
   await shot(sean, "reminder-set");
@@ -104,7 +113,7 @@ try {
   check("opening it shows the reminder", Boolean(opened) && Boolean(shown), `${opened} ${(await sean.text()).slice(0, 300)}`);
   check("…with a link to the lead", Boolean(await until(() => sean.ev(`!![...document.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/leads/${lead}')`))));
   await sean.go(`/leads/${lead}`, 4000);
-  check("the sheet no longer lists it as to come", await sean.ev(`!document.querySelector('[data-reminder="${id}"]')`));
+  check("the sheet no longer lists it as to come", Boolean(await until(() => sean.ev(`!!document.querySelector('[data-set-reminder]') && !document.querySelector('[data-reminders-button]')`))));
 
   section("Sound on and off");
   // On the Notifications page, not the bell's list (Nov 2026).
@@ -129,6 +138,8 @@ try {
   await sean.fill('[role=dialog] select[name="remind_time"]', "3:00 PM");
   await sean.click("[role=dialog] button[type=submit]");
   const second = Number(await until(() => sql(`select id from public.reminders where lead_id = ${lead} and sent_at is null`) || null));
+  await until(() => sean.ev(`!!document.querySelector('[data-reminders-button]') && !document.querySelector('[role=dialog]')`));
+  await sean.mouseClick("[data-set-reminder]");
   await until(() => sean.ev(`!!document.querySelector('[data-reminder="${second}"] button')`));
   await sean.click(`[data-reminder="${second}"] button`);
   const asked = await until(() => sean.ev(`document.querySelector('[data-confirm-dialog]')?.innerText ?? null`));
