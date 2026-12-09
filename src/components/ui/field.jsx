@@ -183,7 +183,8 @@ function SearchSelect({ selectRef, own, options, className, children, disabled, 
             <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="flex w-[max(var(--radix-popover-trigger-width),14rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0" data-search-select-list>
+        {/* Above the phone's window (z-60) too: the phone's Call from list opens from inside it (Dec 2026). */}
+        <PopoverContent align="start" className="z-[70] flex w-[max(var(--radix-popover-trigger-width),14rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0" data-search-select-list>
           <div className="flex shrink-0 items-center gap-2 border-b border-[var(--panel-border)] px-2.5">
             <Search className="size-3.5 shrink-0 text-muted-foreground" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={keys} placeholder="Type to search…"
