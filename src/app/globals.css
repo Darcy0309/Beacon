@@ -521,12 +521,25 @@ html[data-wallpaper][data-style="modern"] .back-link { background-color: var(--c
   mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 75%);
 }
 
+/* The LIVE dot's ripple: a ring growing and fading (transform and opacity only, so it is never repainted; Dec 2026: it
+   was a growing shadow, painted afresh every frame). */
 @keyframes lighthouse-pulse {
-  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 40%, transparent); }
-  70%  { box-shadow: 0 0 0 7px transparent; }
-  100% { box-shadow: 0 0 0 0 transparent; }
+  0%   { transform: scale(1); opacity: 0.55; }
+  70%  { transform: scale(5.5); opacity: 0; }
+  100% { transform: scale(5.5); opacity: 0; }
 }
-.animate-lighthouse-pulse { animation: lighthouse-pulse 2.4s ease-out infinite; }
+.animate-lighthouse-pulse { position: relative; }
+.animate-lighthouse-pulse::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
+  animation: lighthouse-pulse 2.4s ease-out infinite; will-change: transform, opacity;
+}
+/* Still while someone scrolls, types or clicks (motion-gate.js): the screen kept for what they're doing. */
+html[data-busy] .animate-lighthouse-pulse::after,
+html[data-busy] .topbar-edge-glow { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-lighthouse-pulse::after { animation: none; opacity: 0; }
+}
 
 @keyframes pop-in {
   0%   { opacity: 0; transform: translateY(6px) scale(0.985); }
@@ -2024,14 +2037,15 @@ html[data-cursor-live][data-cursor-live] :is(:disabled, [aria-disabled="true"], 
   stroke-dasharray: 55 1100;
   stroke-dashoffset: 55;
   opacity: 0;
-  animation: topbar-edge 5.5s ease-in-out infinite;
+  animation: topbar-edge 9s ease-in-out infinite;
 }
-/* Out from the middle to the end, fading in and away; then a rest before the next. */
+/* Out from the middle to the end, fading in and away; then a rest before the next. The sweep takes as long as it did
+   (4.3s), the rest is longer (Dec 2026): it is drawn afresh in every frame of the sweep, which a slow computer feels. */
 @keyframes topbar-edge {
   0%   { stroke-dashoffset: 55; opacity: 0; }
-  12%  { opacity: 0.45; }
-  60%  { opacity: 0.35; }
-  78%  { stroke-dashoffset: -1000; opacity: 0; }
+  7%   { opacity: 0.45; }
+  37%  { opacity: 0.35; }
+  48%  { stroke-dashoffset: -1000; opacity: 0; }
   100% { stroke-dashoffset: -1000; opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {

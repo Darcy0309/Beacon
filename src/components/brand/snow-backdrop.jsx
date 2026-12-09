@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { gatedLoop } from "@/lib/motion-gate";
 
 export default function SnowBackdrop() {
   const ref = useRef(null);
@@ -12,7 +13,7 @@ export default function SnowBackdrop() {
 
     let w = 0;
     let h = 0;
-    let raf = 0;
+    let stop = null;
     let flakes = [];
     const COUNT = 55;
 
@@ -30,12 +31,13 @@ export default function SnowBackdrop() {
         o: Math.random() * 0.45 + 0.18,
       }));
     }
-    function render(moving) {
+    // `step`: how far it falls in a frame (2 at 30 frames a second, as 1 at 60).
+    function render(moving, step = 1) {
       ctx.clearRect(0, 0, w, h);
       for (const f of flakes) {
         if (moving) {
-          f.y += f.sp;
-          f.x += f.drift + Math.sin(f.y / 60) * 0.15;
+          f.y += f.sp * step;
+          f.x += (f.drift + Math.sin(f.y / 60) * 0.15) * step;
           if (f.y > h + 6) {
             f.y = -6;
             f.x = Math.random() * w;
@@ -49,24 +51,15 @@ export default function SnowBackdrop() {
         ctx.fill();
       }
     }
-    function loop() {
-      render(true);
-      raf = requestAnimationFrame(loop);
-    }
 
     resize();
     seed();
 
-    // A still frame is enough when the user prefers reduced motion, and the
-    // animation stops while the tab is hidden so it never burns CPU unseen.
+    // A still frame is enough when the user prefers reduced motion. Otherwise it falls at 30 frames a second, and
+    // stops while the tab is hidden or someone is scrolling or typing (motion-gate.js), so it never slows the page.
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const start = () => {
-      cancelAnimationFrame(raf);
-      if (reduced) render(false);
-      else if (!document.hidden) loop();
-    };
-    const onVisibility = () => (document.hidden ? cancelAnimationFrame(raf) : start());
-    start();
+    if (reduced) render(false);
+    else stop = gatedLoop(() => render(true, 2));
 
     const onResize = () => {
       resize();
@@ -74,11 +67,9 @@ export default function SnowBackdrop() {
       if (reduced) render(false);
     };
     window.addEventListener("resize", onResize);
-    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      cancelAnimationFrame(raf);
+      stop?.();
       window.removeEventListener("resize", onResize);
-      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { gatedLoop } from "@/lib/motion-gate";
 
 /**
  * The live wallpapers (Appearance, Sean, Oct 2026): drawn on a canvas behind
@@ -11,7 +12,8 @@ import { useEffect, useRef } from "react";
  *   live-glow           soft lights wandering slowly
  *   live-starfield      stars streaming gently towards you
  *
- * Paused while the tab is hidden; one still frame for anyone who turns motion off.
+ * Paused while the tab is hidden or someone is scrolling or typing, at 30 frames a second otherwise (motion-gate.js,
+ * Dec 2026); one still frame for anyone who turns motion off.
  */
 const CYAN = [6, 182, 212];
 const BLUE = [79, 139, 198];
@@ -31,7 +33,7 @@ const SCENES = {
         ctx.fillRect(0, 0, w, h);
         for (const p of pts) {
           if (moving) {
-            p.x += p.vx; p.y += p.vy;
+            p.x += p.vx * 2; p.y += p.vy * 2;
             if (p.x < 0 || p.x > w) p.vx *= -1;
             if (p.y < 0 || p.y > h) p.vy *= -1;
           }
@@ -108,7 +110,7 @@ const SCENES = {
         ctx.fillRect(0, 0, w, h);
         for (const s of stars) {
           if (moving) {
-            s.z -= 0.0016;
+            s.z -= 0.0032;
             if (s.z <= 0.02) Object.assign(s, make(), { z: 1 });
           }
           const k = 0.5 / s.z;
@@ -135,7 +137,7 @@ export default function LiveWallpaper({ scene }) {
     if (!canvas || !make) return;
     const ctx = canvas.getContext("2d");
     const s = make();
-    let w = 0, h = 0, raf = 0;
+    let w = 0, h = 0, stop = null;
     const dark = () => document.documentElement.classList.contains("dark");
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -144,28 +146,25 @@ export default function LiveWallpaper({ scene }) {
       h = canvas.height = window.innerHeight;
       s.seed(w, h);
     };
-    const frame = (t) => {
-      s.draw(ctx, w, h, t, dark(), true);
-      raf = requestAnimationFrame(frame);
-    };
+    // 30 frames a second: the scenes that move by the frame move twice as far in each, at the pace they had at 60.
+    const frame = (t) => s.draw(ctx, w, h, t, dark(), true);
     const start = () => {
-      cancelAnimationFrame(raf);
-      if (still.matches || document.hidden) s.draw(ctx, w, h, 0, dark(), false);
-      else raf = requestAnimationFrame(frame);
+      stop?.();
+      stop = null;
+      if (still.matches) s.draw(ctx, w, h, 0, dark(), false);
+      else stop = gatedLoop(frame);
     };
     resize();
     start();
     const onResize = () => { resize(); start(); };
     window.addEventListener("resize", onResize);
-    document.addEventListener("visibilitychange", start);
     still.addEventListener?.("change", start);
     // A theme switch redraws a still frame in the new colours.
     const themeWatch = new MutationObserver(() => { if (still.matches) start(); });
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => {
-      cancelAnimationFrame(raf);
+      stop?.();
       window.removeEventListener("resize", onResize);
-      document.removeEventListener("visibilitychange", start);
       still.removeEventListener?.("change", start);
       themeWatch.disconnect();
     };

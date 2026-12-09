@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import SnowBackdrop from "@/components/brand/snow-backdrop";
 import PageMotif from "@/components/brand/page-motif";
 import LiveWallpaper, { LIVE_SCENES } from "@/components/brand/live-wallpaper";
+import { watchActivity } from "@/lib/motion-gate";
 
 /** The wallpaper chosen under Appearance (html[data-wallpaper]), as it changes. */
 function useWallpaper() {
@@ -23,6 +24,8 @@ function useWallpaper() {
 export default function Backdrop() {
   const path = usePathname();
   const wallpaper = useWallpaper();
+  // Motion gives way while someone scrolls, types or clicks (motion-gate.js): the canvases, and the CSS animations.
+  useEffect(() => watchActivity(), []);
 
   // The login screen renders its own richer background.
   if (path === "/login" || path === "/setup") return null;

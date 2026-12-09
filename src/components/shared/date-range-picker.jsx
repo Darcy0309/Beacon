@@ -61,9 +61,11 @@ export default function DateRangePicker({
     }
   };
 
-  // First click starts a range, the second ends it (in either order).
+  // First click starts a range, the second ends it (in either order). The first day clicked again (twice, on a page
+  // slow to answer: Sean, Dec 2026) still waits for the last; Apply with only a first day is that day alone.
   const pick = (iso) => {
     if (!draft.from || draft.to) setDraft({ from: iso, to: null });
+    else if (iso === draft.from) return;
     else setDraft(iso < draft.from ? { from: iso, to: draft.from } : { from: draft.from, to: iso });
   };
 
@@ -135,14 +137,14 @@ export default function DateRangePicker({
                 {!draft.from
                   ? "Click the first day."
                   : !draft.to
-                    ? "Now click the last day."
+                    ? "Now click the last day (or Apply for just this one)."
                     : tooLong
                       ? `${span} days: choose ${maxDays} or fewer.`
                       : `${formatRange(draft.from, draft.to)} · ${span} day${span === 1 ? "" : "s"}`}
               </span>
               <span className="ml-auto flex gap-2">
                 <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-                <Button type="button" size="sm" disabled={!draft.from || !draft.to || tooLong} onClick={() => apply(draft.from, draft.to)}>
+                <Button type="button" size="sm" disabled={!draft.from || tooLong} onClick={() => apply(draft.from, draft.to ?? draft.from)}>
                   Apply
                 </Button>
               </span>
