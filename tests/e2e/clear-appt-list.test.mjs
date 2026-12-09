@@ -55,6 +55,15 @@ try {
   await admin.go("/settings/trash", 6000);
   const row = await until(() => admin.ev(`document.querySelector('[data-deleted="list_clears:${clear}"]')?.innerText.replace(/\\s+/g, ' ') ?? null`));
   check("listed, saying what it took", /List cleared/.test(row ?? "") && /Every name and appointment/.test(row ?? ""), row);
+  // Opened as a CSV (Sean, Dec 2026: "the ability to open up the list in csv and/or restore").
+  check("…with its list to download as a CSV", await admin.ev(`document.querySelector('[data-deleted="list_clears:${clear}"] [data-cleared-csv]')?.getAttribute('href') === '/api/list-clears/${clear}/export'`));
+  const csv = await admin.ev(`fetch('/api/list-clears/${clear}/export').then(async (r) => r.status + '|' + (r.headers.get('content-disposition') ?? '') + '|' + (await r.text()))`);
+  const [status, disposition, text = ""] = String(csv).split("|");
+  check("…every name it took, as they were", status === "200" && ["Set", "Hot", "Still A", "Still B", "Still C"].every((w) => text.includes(`${TAG} ${w}`)) && !text.includes(`${TAG} Stays`), `${status} ${text.slice(0, 200)}`);
+  check("…named for the project, as cleared", /_cleared_\d{4}-\d{2}-\d{2}\.csv/.test(disposition), disposition);
+  const manager = await (await browser.newContext({ as: "sean@beacon.test" })).newPage();
+  await manager.go("/", 4000);
+  check("…not for a manager", (await manager.ev(`fetch('/api/list-clears/${clear}/export').then((r) => r.status)`)) === 403);
   await admin.click(`[data-deleted="list_clears:${clear}"] [data-restore]`);
   await until(() => admin.ev(`!!document.querySelector('[data-confirm-dialog]')`));
   await admin.click("[data-confirm-dialog] [data-confirm]");

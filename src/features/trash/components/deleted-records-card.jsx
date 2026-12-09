@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArchiveRestore, Undo2 } from "lucide-react";
+import { ArchiveRestore, Download, Undo2 } from "lucide-react";
 import SectionHeader from "@/components/shared/section-header";
 import ConfirmDialog from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -71,7 +71,15 @@ export default function DeletedRecordsCard({ records }) {
                   <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{dateTime(r.deletedAt)}</TableCell>
                   <TableCell className="text-muted-foreground">{r.deletedBy ?? "—"}</TableCell>
                   <TableCell className="text-right">
-                    <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => setAsking(r)} data-restore><Undo2 /> Restore</Button>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {/* A cleared list, to open as it was (Sean, Dec 2026: "the ability to open up the list in csv"). */}
+                      {r.kind === "list_clears" ? (
+                        <Button asChild size="sm" variant="outline">
+                          <a href={`/api/list-clears/${r.id}/export`} download data-cleared-csv><Download /> CSV</a>
+                        </Button>
+                      ) : null}
+                      <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => setAsking(r)} data-restore><Undo2 /> Restore</Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
