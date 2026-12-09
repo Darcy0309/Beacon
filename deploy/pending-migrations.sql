@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 62 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 63 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5402,6 +5402,41 @@ begin
     delete from public.notifications
      where user_id = n.user_id and kind = 'system' and title like 'Congrats! You hit your%'
        and body like v_at || ' valid appointments set ' || to_char(v_hs, 'FMMM/FMDD') || '–' || to_char(v_he, 'FMMM/FMDD') || '%';
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270421100000_carrier_optional_again.sql
+-- ==============================================================================================================
+
+-- The carrier on a sold line, optional for sure (Sean, Dec 2026, again: "Still getting error about having to put in
+-- carriers on the sale updates for appts. I need this restriction removed please"). 20270312 took the check out only
+-- where the function read exactly as expected, and otherwise warned and left it; on live it is still there. This takes
+-- out the same check by its shape, whatever its spacing or line endings, and says so if any is left.
+--
+-- Safe to run more than once.
+
+do $$
+declare
+  f record;
+  def text;
+  fixed text;
+begin
+  for f in select p.oid, pg_get_functiondef(p.oid) as def from pg_proc p
+           where p.proname = 'update_appointment_status' and p.pronamespace = 'public'::regnamespace loop
+    def := f.def;
+    continue when position('Choose the carrier each line was placed with' in def) = 0;
+    fixed := regexp_replace(def,
+      '[ \t]*if\s+v_carrier\s+is\s+null\s+then\s+raise\s+exception\s+''Choose the carrier each line was placed with''[^;]*;\s*end\s+if;[ \t]*\r?\n?',
+      '', 'gi');
+    if position('Choose the carrier each line was placed with' in fixed) > 0 then
+      raise warning 'carrier optional: % still asks for a carrier, in a form not expected', f.oid::regprocedure;
+      continue;
+    end if;
+    execute fixed;
+    raise notice 'carrier optional: % no longer asks for a carrier', f.oid::regprocedure;
   end loop;
 end $$;
 
