@@ -74,6 +74,9 @@ try {
   check("company, project, agent, appointment, status, X-date and the manager who set it", r1.includes("Fusion Air") && r1.includes(`${TAG} Churches`)
     && r1.includes("Bret Godsey") && r1.includes("Sean") && /Appointment/i.test(r1), r1);
   check("…gone by and not updated: No Status, due in 5 business days", /No Status/.test(r1) && /Due by|Overdue/.test(r1), r1);
+  // Sean, Dec 2026: an imported one "was actually set in Dec 2025 and I can't tell": the days show their year.
+  const days = await client.ev(`[...document.querySelectorAll('[data-client-appt="${A1}"] [data-col=developed], [data-client-appt="${A1}"] [data-col=appt]')].map((e) => e.innerText)`);
+  check("Developed and the appointment day show the year", days?.length === 2 && days.every((t) => /[A-Z][a-z]{2} \d{1,2}, 20\d\d/.test(t)), days);
   check("…still to come: Pending Appointment", /Pending Appointment/.test(await row(client, A2)), await row(client, A2));
   check("the company opens its lead sheet, not the calendar", (await client.ev(`document.querySelector('[data-client-appt="${A1}"] [data-appt-lead]')?.getAttribute('href')`))?.startsWith(`/leads/${L1}`));
   await client.go(`/appointments?project=${P2}`, 4000);

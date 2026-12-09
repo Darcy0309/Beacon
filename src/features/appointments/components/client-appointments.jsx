@@ -10,13 +10,17 @@ import TableHeadFollow from "@/components/ui/table-head-follow";
 import ProducerPicker from "@/features/appointments/components/producer-picker";
 
 const COLS = ["Company", "Project", "Agent", "Developed", "Appointment", "Status", "X-Date", "Manager", "Update Status", ""];
-const GRID = "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_4.5rem_7.5rem_7rem_4.5rem_minmax(0,0.9fr)_minmax(0,1.25fr)_9rem]";
+const GRID = "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_6rem_7.5rem_7rem_4.5rem_minmax(0,0.9fr)_minmax(0,1.25fr)_9rem]";
 const STATUS_TONE = { Appointment: "var(--neon-cyan)", "Appointment-Confirmed": "var(--neon-emerald)", "Appointment-Invalid": "var(--neon-rose)" };
 // In the badge, the part after "Appointment-" (the whole word for a plain one).
 const shortStatus = (s) => (s?.startsWith("Appointment-") ? s.slice(12) : s);
 
 const day = (iso) => (iso ? formatIso(String(iso).slice(0, 10), "short") : "—");
-const developed = (iso, tz) => (iso ? new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric" }).format(new Date(iso)) : "—");
+// The days in the list with their year (Sean, Dec 2026: one imported from the old system "was actually set in Dec 2025
+// and I can't tell that by how this list shows").
+const fullDay = (iso) => (iso ? formatIso(String(iso).slice(0, 10), "medium") : "—");
+const stamp = (iso, tz, year) => (iso ? new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) }).format(new Date(iso)) : "—");
+const developed = (iso, tz) => stamp(iso, tz, true);
 
 /**
  * A client's appointments (Sean, Oct 2026), as their dashboard's Recent
@@ -54,8 +58,8 @@ export default function ClientAppointments({ rows, carriers, today, timeZone, op
             <div className="min-w-0 break-words text-muted-foreground lg:line-clamp-2" title={a.project}><span className="lg:hidden">Project: </span>{a.project}</div>
             {/* Who it's with: the project's contact until they pick the producer taking it (Sean, Dec 2026). */}
             <div className="flex min-w-0 items-center" title={a.agent} data-col="agent"><span className="mr-1 text-muted-foreground lg:hidden">Agent: </span><ProducerPicker appointmentId={a.id} name={a.agent} /></div>
-            <div className="tabular-nums text-muted-foreground"><span className="lg:hidden">Developed </span>{developed(a.developedAt, timeZone)}</div>
-            <div className="tabular-nums" data-col="appt">{day(a.date)}<span className="text-muted-foreground"> · {a.apptTime ?? "—"}</span></div>
+            <div className="tabular-nums text-muted-foreground" data-col="developed"><span className="lg:hidden">Developed </span>{developed(a.developedAt, timeZone)}</div>
+            <div className="tabular-nums" data-col="appt">{fullDay(a.date)}<span className="text-muted-foreground lg:block"><span className="lg:hidden"> · </span>{a.apptTime ?? "—"}</span></div>
             <div>
               <span className="inline-flex rounded-full border px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.08em]" title={a.status} data-appt-status={a.status}
                 style={{ borderColor: `color-mix(in srgb, ${tone} 45%, transparent)`, background: `color-mix(in srgb, ${tone} 8%, transparent)`, color: tone }}>
@@ -71,7 +75,7 @@ export default function ClientAppointments({ rows, carriers, today, timeZone, op
               <div className={`text-xs ${late ? "font-semibold text-rose-400" : "text-muted-foreground"}`} data-update-meta>
                 {a.update === "sold" && a.total != null ? `${money(a.total)} written · ` : a.update === "valid_quoting" && a.potential != null ? `${money(a.potential)} potential · ` : ""}
                 {a.update === "valid_not_updated" ? due?.text ?? "Not updated by the due date"
-                  : a.updateAt ? `${a.updateBy ?? "Updated"} · ${developed(a.updateAt, timeZone)}`
+                  : a.updateAt ? `${a.updateBy ?? "Updated"} · ${stamp(a.updateAt, timeZone)}`
                   : a.update === "no_status" ? (invalid ? "Found invalid · no update needed" : due?.text) : "Not yet held"}
               </div>
             </div>
