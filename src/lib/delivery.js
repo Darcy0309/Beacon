@@ -51,6 +51,17 @@ export const sendsSheet = (result) => Boolean(result?.delivers || APPOINTMENT_NO
 export const deliverySubject = (result, company, notice = null) =>
   (notice ? `Appointment - ${company} (${notice})` : `${result} - ${company}`).slice(0, 200);
 
+/**
+ * Policy files added on our side to a lead the client already has (Sean, Dec 2026: "a prospect just sent David a
+ * policy file she wants the agent to review before the appt tomorrow… there's no notification function to let the
+ * client know something came in"): the sheet again, "(POLICY FILES)" in its subject, the new files at the bottom.
+ */
+export const POLICY_FILES = "POLICY FILES";
+export const policyFilesSubject = (company, appointment) =>
+  `${appointment ? "Appointment" : "Lead"} - ${company} (${POLICY_FILES})`.slice(0, 200);
+// The line across the top of the sheet: its news, if it has any.
+const bannerOf = (s) => (s.banner ? s.banner : s.notice ? `APPOINTMENT ${s.notice}` : null);
+
 // A value on the sheet: text, a link ({ text, href }), or text with links
 // under it ({ text, links: [{ label, href }], linksLabel }).
 const textOf = (v) => (v != null && typeof v === "object" ? v.text : v);
@@ -126,7 +137,8 @@ function sheetSections(s, { forCalendar = false } = {}) {
   sections.push([s.profileTitle || "Profile", rows(s.profile ?? [])]);
   sections.push(["Notes", rows(s.notes ?? [])]);
   // The files the prospect sent, each a link the client can open from the email.
-  sections.push([s.filesTitle || "Policy files", (s.files ?? []).map((f) => [f.about, f.href ? { text: f.name, href: f.href } : f.name])]);
+  // The ones just added say so (POLICY FILES).
+  sections.push([s.filesTitle || "Policy files", (s.files ?? []).map((f) => [f.isNew ? `NEW · ${f.about}` : f.about, f.href ? { text: f.name, href: f.href } : f.name])]);
 
   return sections.filter(([, pairs]) => pairs.length);
 }
@@ -155,7 +167,7 @@ export function renderLeadSheet(s) {
 ${logoHtml(s.logo)}<div style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#6b7280;">Lead sheet</div>
 <div style="font-size:20px;font-weight:bold;margin-top:4px;">${esc(s.company)}</div>
 <div style="font-size:14px;color:#0e7490;margin-top:2px;">${esc(s.result)}</div>
-${s.notice ? `<div data-notice style="display:inline-block;margin-top:10px;padding:4px 10px;border-radius:4px;font-size:13px;font-weight:bold;letter-spacing:.08em;color:#ffffff;background:${NOTICE_COLOR[s.notice] ?? "#047857"};">APPOINTMENT ${esc(s.notice)}</div>` : ""}
+${bannerOf(s) ? `<div data-notice style="display:inline-block;margin-top:10px;padding:4px 10px;border-radius:4px;font-size:13px;font-weight:bold;letter-spacing:.08em;color:#ffffff;background:${s.banner ? "#0e7490" : NOTICE_COLOR[s.notice] ?? "#047857"};">${esc(bannerOf(s))}</div>` : ""}
 </td></tr>
 ${shown.map(([title, pairs]) => `<tr><td style="padding:14px 10px 4px;">
 <div style="font-size:11px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:#6b7280;padding:0 10px 6px;">${esc(title)}</div>
@@ -168,7 +180,7 @@ ${pairs.map(([k, v]) => `<tr><td style="${td}width:34%;color:#6b7280;">${esc(k)}
   const text = [
     `LEAD SHEET: ${s.company}`,
     s.result,
-    ...(s.notice ? [`APPOINTMENT ${s.notice}`] : []),
+    ...(bannerOf(s) ? [bannerOf(s)] : []),
     ...shown.flatMap(([title, pairs]) => ["", title.toUpperCase(), ...pairs.map(([k, v]) => `${k}: ${cellText(v)}`)]),
   ].join("\n");
 

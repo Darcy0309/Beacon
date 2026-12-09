@@ -150,6 +150,14 @@ try {
     /^Policy file added: .*Files Co \| dec-page\.pdf · for the appointment on (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{2}\/\d{2}\/\d{4} 10:00 AM/.test(notes(client.me.id, `Policy file added: ${TAG} Files Co`) ?? "")
     && sql(`select link from public.notifications where user_id = ${client.me.id} and title like ${lit(`Policy file added: ${TAG} Files Co%`)} order by id desc limit 1`).startsWith("/calendar?view=day&d="), notes(client.me.id, `${TAG} Files Co`));
   check("…not the person who added it", !notes(sean.me.id, `Policy file added: ${TAG} Files Co`).includes("dec-page.pdf"));
+  // Sean, Dec 2026: "without waiting for QA": an appointment still in QA is told too.
+  const Q = lead("Files QA Co", APPT, sean.me.id);
+  sql(`insert into public.appointments (lead_id, project_id, user_id, appt_date, appt_time, qa_status) values (${Q}, ${APPT}, ${sean.me.id}, ${lit(tomorrow)}, '11:00 AM', 'pending')`);
+  const qaFile = await put(sean, Q, "loss-runs.pdf");
+  await sean.sb.from("documents").insert({ name: "loss-runs.pdf", file_type: "PDF", size_bytes: 13, storage_path: qaFile.path, lead_id: Q });
+  await sleep(200);
+  check("…an appointment still in QA too: the client's people hear without waiting",
+    /loss-runs\.pdf · for the appointment on .* 11:00 AM/.test(notes(client.me.id, `Policy file added: ${TAG} Files QA Co`) ?? ""), notes(client.me.id, `${TAG} Files QA Co`));
   const listed = await client.sb.from("documents").select("name").eq("lead_id", F).order("id");
   check("the client sees both files on the lead", JSON.stringify((listed.data ?? []).map((d) => d.name)) === JSON.stringify(["policy.pdf", "dec-page.pdf"]), JSON.stringify(listed.data));
   const link = await client.sb.storage.from("lead-files").createSignedUrl(staffFile.path, 60);

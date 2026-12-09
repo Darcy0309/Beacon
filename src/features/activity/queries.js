@@ -42,6 +42,7 @@ const ACTION_LABEL = {
   "lead.send": "Sent a lead to someone to call",
   "lead.file": "Added a policy file to a lead",
   "lead.deliver": "Sent a lead to the client again",
+  "lead.policy_files": "Sent new policy files to the client",
   "carriers.import": "Imported carriers",
   "carrier.create": "Added a carrier",
   "carrier.update": "Updated a carrier",

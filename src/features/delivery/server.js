@@ -11,7 +11,7 @@ import { campaignView, customText } from "@/lib/campaign-types";
 import "server-only";
 import { POLICY_LINES } from "@/lib/coverage";
 import { isMailbox, mailFailure, isReservedAddress, oneLine } from "@/lib/email";
-import { APPOINTMENT_NOTICES, deliverySubject, leadSheetNotes, parseDeliveryAddresses, renderLeadLink, renderLeadSheet, sendsSheet } from "@/lib/delivery";
+import { APPOINTMENT_NOTICES, POLICY_FILES, deliverySubject, policyFilesSubject, leadSheetNotes, parseDeliveryAddresses, renderLeadLink, renderLeadSheet, sendsSheet } from "@/lib/delivery";
 import { appointmentSpan, calendarLinks, mapLink } from "@/lib/appointment-links";
 import { fileSize, fullName, sicLabel } from "@/lib/format";
 import { autosLine, employeesLine, locationsLine, subcontractorsLine, xmodText, yesNo } from "@/lib/business";
@@ -38,7 +38,7 @@ const longDate = (d) =>
  * Also returns the appointment as a calendar `event` (null without one it
  * can time), the whole sheet as its notes, and its `appointmentId`.
  */
-export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin = null } = {}) {
+export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin = null, policyFiles = null } = {}) {
   const { data: lead, error } = await admin
     .from("leads")
     .select(`id, company_name, contact_name, contact_title, phone, contact_mobile, contact_phone, email,
@@ -71,7 +71,8 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
   }
   // News of the appointment: confirmed, or cancelled. A cancelled one is no longer the lead's
   // appointment, so it is read by the call that cancelled it.
-  const notice = APPOINTMENT_NOTICES[one(call?.result)?.effect] ?? null;
+  // New policy files (POLICY FILES): the sheet with its appointment as it stands, not the news it last went with.
+  const notice = policyFiles ? null : APPOINTMENT_NOTICES[one(call?.result)?.effect] ?? null;
   const apptColumns = "id, appt_date, appt_time, duration_min, rep_name, call_record_id, setter:users!appointments_user_id_fkey(first_name, last_name, email, role)";
   const apptQuery = notice === "CANCELLED" && call?.appointment_id
     ? admin.from("appointments").select(apptColumns).eq("id", call.appointment_id).maybeSingle()
@@ -119,6 +120,7 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
     company: lead.company_name,
     result: call?.call_result ?? "Lead",
     notice,
+    banner: policyFiles ? `NEW ${POLICY_FILES} · AT THE BOTTOM` : null,
     // The business's logo, from the app's own address (an email cannot carry the app's drawn one).
     logo: origin ? `${origin}/brand/signature-marketing.png` : null,
     client: one(project?.company)?.name ?? null,
@@ -168,6 +170,7 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
       name: d.name,
       about: [d.file_type, d.size_bytes != null ? fileSize(d.size_bytes) : null].filter(Boolean).join(" · ") || "File",
       href: fileToken ? `${origin}/sheet/${fileToken}/files/${d.id}` : null,
+      isNew: Boolean(policyFiles?.includes(Number(d.id))),
     })),
   };
 
@@ -237,14 +240,14 @@ export async function deliveryAddresses(admin, project, info = undefined, kind =
  * `origin`: the app's address, for links. Never throws: what went wrong is
  * kept with the delivery. Returns { sent, failed, addresses }.
  */
-export async function deliverLead({ leadId, callRecordId = null, sentBy = null, resent = false, origin }) {
+export async function deliverLead({ leadId, callRecordId = null, sentBy = null, resent = false, origin, policyFiles = null }) {
   const admin = createAdminClient();
   if (!admin) {
     console.error("[delivery] no service role key; lead", leadId, "not delivered");
     return { sent: 0, failed: 0, addresses: 0, error: "The server's SUPABASE_SERVICE_ROLE_KEY is not set." };
   }
   try {
-    const loaded = await loadLeadSheet(admin, leadId, callRecordId, { origin });
+    const loaded = await loadLeadSheet(admin, leadId, callRecordId, { origin, policyFiles });
     if (!loaded) return { sent: 0, failed: 0, addresses: 0 };
     const { project, rep, sheet } = loaded;
     const info = await projectProducers(admin, project);
@@ -254,7 +257,7 @@ export async function deliverLead({ leadId, callRecordId = null, sentBy = null, 
     const { data: settings } = await admin.from("app_settings").select("key, value").in("key", ["mail", "organization"]);
     const setting = (k) => settings?.find((s) => s.key === k)?.value ?? {};
     // The producers ticked for texts (Sean, Nov 2026): a text as an appointment is set, confirmed or moved. Not when sent again by hand.
-    if (!resent) {
+    if (!resent && !policyFiles) {
       await textProducers(admin, { leadId, callRecordId, loaded, producers: info?.producers, from: setting("organization").name || null, origin, emailed: list.length > 0 })
         .catch((err) => console.error("[delivery] producer texts", leadId, err?.message ?? err));
     }
@@ -271,7 +274,7 @@ export async function deliverLead({ leadId, callRecordId = null, sentBy = null, 
     const full = renderLeadSheet(sheet);
     const token = sheetToken(leadId);
     const link = token ? renderLeadLink(sheet, `${origin}/sheet/${token}`, LINK_DAYS) : null;
-    const subject = oneLine(deliverySubject(sheet.result, sheet.company, sheet.notice));
+    const subject = oneLine(policyFiles ? policyFilesSubject(sheet.company, sheet.appointment) : deliverySubject(sheet.result, sheet.company, sheet.notice));
 
     let sent = 0;
     let failed = 0;
@@ -290,7 +293,8 @@ export async function deliverLead({ leadId, callRecordId = null, sentBy = null, 
         }
       }
       const { error: keepError } = await admin.from("lead_deliveries").insert({
-        lead_id: leadId, project_id: project?.id ?? null, call_record_id: callRecordId, result: sheet.result,
+        lead_id: leadId, project_id: project?.id ?? null, call_record_id: callRecordId,
+        result: policyFiles ? `${sheet.result} (${POLICY_FILES})`.slice(0, 80) : sheet.result,
         to_address: address, link_only: linkOnly, resent, status: problem ? "failed" : "sent",
         error: problem ? problem.slice(0, 500) : null, message_id: messageId ? String(messageId).slice(0, 300) : null, sent_by: sentBy,
       });

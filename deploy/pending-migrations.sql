@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 63 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 64 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5441,3 +5441,64 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270422100000_policy_files_notice.sql
+-- ==============================================================================================================
+
+-- Policy files added on our side, told to the client's people without waiting for QA (Sean, Dec 2026: "when a policy
+-- file is attached to a record on our end, it sends a new appt email to the agent without waiting for QA with (POLICY
+-- FILES) in the subject line. They can also get a notification to their user"). The email goes from the app
+-- (announceLeadFiles); here, the notification: for a lead with an appointment standing, to the client's logins that
+-- see its project (a login kept to some projects only hears of those), whether or not the appointment has passed QA.
+-- The client's own files still go to the lead's manager and whoever follows up its appointment, as before.
+--
+-- Safe to run more than once.
+
+create or replace function public.tg_documents_notify()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  l       public.leads;
+  a       public.appointments;
+  v_role  text;
+  v_to    bigint[];
+  v_company bigint;
+begin
+  if new.lead_id is null then
+    return null;
+  end if;
+  select * into l from public.leads where id = new.lead_id;
+  select * into a from public.appointments
+   where lead_id = new.lead_id and invalid_at is null and deleted_at is null
+   order by appt_create_date desc, id desc limit 1;
+  select role into v_role from public.users where id = new.uploaded_by;
+
+  if v_role = 'client' then
+    v_to := array_remove(array[l.assigned_user_id, coalesce(a.follow_up_user_id, a.user_id)], null);
+    perform public.notify_users(v_to, 'lead',
+      left('Policy file added: ' || coalesce(l.company_name, 'a lead'), 160),
+      left(new.name || ' · from ' || coalesce(public.actor_name(), 'the client'), 1000),
+      '/leads/' || l.id || '?tab=files', null);
+    select company_id into v_company from public.projects where id = l.project_id;
+    perform public.notify_client_watchers(v_company, 'lead',
+      left('Policy file added: ' || coalesce(l.company_name, 'a lead'), 160),
+      left(new.name || ' · from ' || coalesce(public.actor_name(), 'the client'), 1000),
+      '/leads/' || l.id || '?tab=files', v_to, new.uploaded_by);
+  elsif a.id is not null then
+    select array_agg(u.id) into v_to from public.users u join public.projects p on p.company_id = u.company_id
+     where p.id = l.project_id and u.role = 'client' and u.status = 'active' and u.deleted_at is null
+       and (u.project_scope is distinct from 'only'
+            or exists (select 1 from public.client_user_projects cp where cp.user_id = u.id and cp.project_id = p.id));
+    perform public.notify_users(coalesce(v_to, '{}'), 'appointment',
+      left('Policy file added: ' || coalesce(l.company_name, 'an appointment'), 160),
+      left(new.name || ' · for the appointment on ' || to_char(a.appt_date, 'Dy MM/DD/YYYY') || coalesce(' ' || a.appt_time, '')
+           || '. Open the appointment, or its email, for the files.', 1000),
+      '/calendar?view=day&d=' || a.appt_date || '&a=' || a.id, null);
+  end if;
+  return null;
+end $$;
+revoke execute on function public.tg_documents_notify() from public, anon, authenticated;
+drop trigger if exists documents_notify on public.documents;
+create trigger documents_notify after insert on public.documents
+  for each row execute function public.tg_documents_notify();

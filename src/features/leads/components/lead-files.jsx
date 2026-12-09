@@ -11,6 +11,7 @@ import { fileHref } from "@/lib/files";
 import { createClient } from "@/lib/supabase/client";
 import { recordLeadFile } from "@/features/leads/actions";
 import { deleteDocument } from "@/features/documents/actions";
+import { announceLeadFiles } from "@/features/delivery/actions";
 import { REACH_ERROR, isNetworkError, reach } from "@/lib/reach";
 
 const BUCKET = "lead-files";
@@ -67,7 +68,7 @@ export default function LeadFiles({ leadId, initial = null, canDelete = false, c
     const tooBig = chosen.filter((f) => f.size > MAX_MB * 1024 * 1024);
     if (tooBig.length) toast.error(`${tooBig.map((f) => f.name).join(", ")}: files must be ${MAX_MB} MB or smaller.`);
     const sb = createClient();
-    let added = 0;
+    const added = [];
     for (const [i, file] of chosen.filter((f) => f.size <= MAX_MB * 1024 * 1024).entries()) {
       setBusy(`Adding ${file.name}${chosen.length > 1 ? ` (${i + 1} of ${chosen.length})` : ""}…`);
       // In a folder of its own, under its own name: what the browser's PDF viewer shows, and saves it as.
@@ -80,12 +81,17 @@ export default function LeadFiles({ leadId, initial = null, canDelete = false, c
       }
       const saved = await reach(() => recordLeadFile({ leadId, path, name: file.name, size: file.size }));
       if (!saved.ok) toast.error(`${file.name}: ${saved.error}`);
-      else added += 1;
+      else added.push(saved.data?.id);
     }
     setBusy(null);
     if (input.current) input.current.value = "";
-    if (added) {
-      toast.success(added === 1 ? "File added to the lead" : `${added} files added to the lead`);
+    if (added.length) {
+      // Added on our side to a lead the client already has: sent them now, "(POLICY FILES)" (Sean, Dec 2026).
+      const told = await reach(() => announceLeadFiles({ leadId, fileIds: added.filter(Boolean) }));
+      const what = added.length === 1 ? "File added to the lead" : `${added.length} files added to the lead`;
+      if (told.ok && told.data?.sent) toast.success(`${what} and emailed to the client (POLICY FILES)`);
+      else if (!told.ok) toast.error(`${what}, but not emailed to the client: ${told.error}`);
+      else toast.success(what);
       await load();
       router.refresh();
     }
