@@ -11,6 +11,7 @@ import { currentAppUser, fail, logActivity, ok } from "@/lib/server/action-helpe
 import { createClient } from "@/lib/supabase/server";
 import { KIND_LABEL, e164, lineNumberLabel } from "@/lib/phone-lines";
 import { twilioApi } from "@/lib/server/twilio";
+import { areaPlace } from "@/lib/area-places";
 
 async function asAdmin() {
   const supabase = await createClient();
@@ -127,4 +128,28 @@ export async function twilioNumbers() {
     numbers: found.sort((a, b) => a.number.localeCompare(b.number)).map((n) => ({ ...n, kind: listed.get(n.number) ?? null, main: n.number === callerId })),
     missing: [...listed.keys()].filter((n) => !inTwilio.has(n)).sort(),
   });
+}
+
+/**
+ * Every calling number in the Twilio account not listed here yet, listed as a local caller ID in one go (Sean, Dec
+ * 2026: "I thought all of the ~90+ callerID #s we bought from Twilio were to be used for this… do I need to import
+ * this list somewhere?"). Not the number calls go out from by default (the company's own). Labelled with its name in
+ * Twilio, or else the place its area code is for. Only reads Twilio; nothing there is changed.
+ */
+export async function addTwilioNumbersAsLocal() {
+  const listed = await twilioNumbers();
+  if (!listed.ok) return listed;
+  const { supabase, me } = await asAdmin();
+  if (!me) return fail("Only an administrator sets the phone lines.");
+  const named = (n) => (n.name && !/^[\d\s()+.-]*$/.test(n.name) ? n.name.slice(0, 80) : null);
+  const rows = listed.data.numbers.filter((n) => !n.kind && n.voice && !n.main)
+    .map((n) => ({ number: n.number, kind: "local", label: named(n) ?? areaPlace(n.number.slice(2, 5)), ring_user_ids: [], created_by: me.id }));
+  if (!rows.length) return ok({ added: 0 });
+  // A number listed meanwhile is left as it is.
+  const { data, error } = await supabase.from("phone_lines").upsert(rows, { onConflict: "number", ignoreDuplicates: true }).select("number");
+  if (error) return fail(error);
+  const added = data?.length ?? 0;
+  await logActivity(supabase, "settings.phone_line", { detail: `added ${added} local caller ID${added === 1 ? "" : "s"} from Twilio`, userId: me.id });
+  revalidatePath("/settings/[area]", "page");
+  return ok({ added });
 }

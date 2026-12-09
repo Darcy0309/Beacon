@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DEFAULT_ATTENDANT_GREETING, KIND_LABEL, LINE_KINDS, lineNumberLabel } from "@/lib/phone-lines";
-import { addPhoneLine, removePhoneLine, savePhoneLineSettings, twilioNumbers, updatePhoneLine } from "@/features/settings/phone-lines-actions";
+import { addPhoneLine, addTwilioNumbersAsLocal, removePhoneLine, savePhoneLineSettings, twilioNumbers, updatePhoneLine } from "@/features/settings/phone-lines-actions";
 
 const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: null };
 const SELECT = "h-9 rounded-md border border-[var(--panel-border)] bg-transparent px-2 text-sm";
@@ -84,6 +84,16 @@ function TwilioNumbers({ onAdd }) {
     if (r?.ok) setRes(r.data);
     else { setRes(null); toast.error(r?.error ?? "Twilio couldn't be reached."); }
   });
+  // All of them at once (Sean, Dec 2026: the ~90 bought for local caller IDs, none of them listed).
+  const [adding, startAdding] = useTransition();
+  const toAdd = res ? res.numbers.filter((n) => !n.kind && n.voice && !n.main).length : 0;
+  const addAll = () => startAdding(async () => {
+    const r = await addTwilioNumbersAsLocal();
+    if (!r?.ok) { toast.error(r?.error ?? "They couldn't be added."); return; }
+    toast.success(`${r.data.added} local caller ID${r.data.added === 1 ? "" : "s"} added: managers can call from ${r.data.added === 1 ? "it" : "them"} now`);
+    const again = await twilioNumbers();
+    if (again?.ok) setRes(again.data);
+  });
   return (
     <div className="border-t border-[var(--panel-border)] px-5 py-4" data-twilio-numbers>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -95,6 +105,17 @@ function TwilioNumbers({ onAdd }) {
           {checking ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {res ? "Check again" : "Numbers in Twilio"}
         </Button>
       </div>
+      {toAdd ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm" data-twilio-add-all-row>
+          <span>
+            {toAdd} number{toAdd === 1 ? "" : "s"} in Twilio {toAdd === 1 ? "isn't" : "aren't"} listed, so managers can&apos;t call from {toAdd === 1 ? "it" : "them"} yet.
+            <span className="block text-xs text-muted-foreground">Added as local caller IDs, named by their area&apos;s place. The default number stays as it is.</span>
+          </span>
+          <Button type="button" size="sm" onClick={addAll} disabled={adding} data-twilio-add-all>
+            {adding ? <Loader2 className="size-4 animate-spin" /> : null} Add all {toAdd} as local caller IDs
+          </Button>
+        </div>
+      ) : null}
       {res ? (
         <div className="mt-3 space-y-1">
           {res.numbers.map((n) => (
