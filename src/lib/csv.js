@@ -648,6 +648,25 @@ export function businessDetails(lead) {
   if ("dot_number" in lead) set("dot_number", String(lead.dot_number).replace(/^(us)?dot#?\s*/i, "").trim().slice(0, 14) || null);
 }
 
+/**
+ * A FEIN or a DOT number written in a note ("FEIN-382656524 12-27-24 MP NA", "DOT-1192673 FarmSupplies…", "USDOT #
+ * 1192673", "FEIN: 38-2656524"), into `lead.ein` / `lead.dot_number` when those are empty. The first of each found.
+ */
+export function numbersInNotes(lead, texts) {
+  for (const text of texts) {
+    if (!text) continue;
+    const t = String(text);
+    if (!lead.ein) {
+      const m = /(?:^|[^A-Za-z])F?EIN\s*(?:#|No\.?|Number)?\s*[-:#]?\s*(\d{2}-?\d{7})(?!\d)/i.exec(t);
+      if (m) lead.ein = m[1];
+    }
+    if (!lead.dot_number) {
+      const m = /(?:^|[^A-Za-z])(?:US\s*)?DOT\s*(?:#|No\.?|Number)?\s*[-:#]?\s*(\d{1,10})(?!\d)/i.exec(t);
+      if (m) lead.dot_number = m[1];
+    }
+  }
+}
+
 export function rowsToImport(csvRows, aliases = {}) {
   if (csvRows.length < 2) return { rows: [], errors: 0, headers: [] };
 
@@ -698,6 +717,11 @@ export function rowsToImport(csvRows, aliases = {}) {
       else if (target.table === "history") history[target.column] = parsed;
       else appointment[target.column] = parsed;
     });
+
+    // The old system kept the FEIN and the DOT number at the start of NotesClient (Sean, Dec 2026: "FEIN-382656524
+    // 12-27-24 MP NA", "DOT-1192673 FarmSupplies-Grain-Feed-Hay 09/19/2024 JB- Spoke with Jason"): taken into their own
+    // fields when the list has no column for them. The note stays as it was written.
+    numbersInNotes(lead, [lead.client_note, notes.client_note, notes.internal_notes]);
 
     // First and last names in their own columns: one name (a Contact column, when there is one, wins).
     const person = (who) => [parts[`${who}.first`], parts[`${who}.last`]].filter(Boolean).join(" ") || null;

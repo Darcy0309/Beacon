@@ -212,5 +212,19 @@ check("XD-Call 0 to XD-Call 20 all read as XD-Call 0 (Lead-No Contact)", Array.f
 check("…and Call 0 to Call 9 as Call 0 (Viable-CallBack), however spaced", ["Call 0", "Call 9", " call  15 ", "CALL 3"].every((t) => resultSpelling(t) === "call 0"));
 check("…any other result as written, in lower case", resultSpelling("X-Date-Lead") === "x-date-lead" && resultSpelling("Callback") === "callback" && resultSpelling("Call Back") === "call back");
 
+// The FEIN and DOT number at the start of the old system's NotesClient (Sean, Dec 2026), into their own fields.
+{
+  const row = (cells) => rowsToImport([Object.keys(cells), Object.values(cells)]).rows[0].lead;
+  const fein = row({ Company: "A", NotesClient: "FEIN-382656524 12-27-24 MP NA" });
+  check("FEIN-382656524 in NotesClient: the EIN, written 38-2656524", fein.ein === "38-2656524", fein.ein);
+  check("…the note kept as written", fein.client_note === "FEIN-382656524 12-27-24 MP NA");
+  check("DOT-1192673 in NotesClient: the DOT number", row({ Company: "A", NotesClient: "DOT-1192673 FarmSupplies-Grain-Feed-Hay 09/19/2024 JB- Spoke with Jason" }).dot_number === "1192673");
+  const both = row({ Company: "A", NotesDMC: "FEIN: 38-2656524, USDOT # 445566" });
+  check("…in our own notes too, both, however written", both.ein === "38-2656524" && both.dot_number === "445566", JSON.stringify(both));
+  check("…an EIN column wins over the note", row({ Company: "A", EIN: "12-3456789", NotesClient: "FEIN-382656524" }).ein === "12-3456789");
+  const words = row({ Company: "A", NotesClient: "Spoke with Dottie about the DOTS program, REINSTATED 123456789" });
+  check("…words that only start alike are not numbers", !words.ein && !words.dot_number, JSON.stringify(words));
+}
+
 console.log(failures ? `\n${failures} test(s) failed.\n` : "\nAll CSV tests passed.\n");
 process.exit(failures ? 1 : 0);
