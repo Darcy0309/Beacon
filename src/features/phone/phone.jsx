@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
-  ArrowDownRight, CircleDot, CircleX, Clock, Delete, GripHorizontal, Grid3x3, MicOff, Pause, Phone, PhoneIncoming,
-  PhoneMissed, PhoneOff, PhoneOutgoing, Play, Settings, Square, UserRound, X,
+  ArrowDownRight, ChevronUp, CircleDot, CircleX, Clock, Delete, GripHorizontal, Grid3x3, MicOff, Pause, Phone, PhoneIncoming,
+  Minus, PhoneMissed, PhoneOff, PhoneOutgoing, Play, Settings, Square, UserRound, X,
 } from "lucide-react";
 import Link from "@/components/shared/intent-link";
 import { createClient } from "@/lib/supabase/client";
@@ -28,6 +28,24 @@ export const usePhone = () => useContext(PhoneContext);
 
 // Where the phone's window was moved to, in this browser: { x, y } from the top left, or none (docked in the corner).
 const POS_KEY = "lighthouse.phone.position";
+// How big the phone is (Jen, Dec 2026: "way too big … an option to size it"), kept on this computer: 60% to full size.
+const SIZE_KEY = "lighthouse.phone.size";
+const SIZE_MIN = 0.6;
+const readSize = () => {
+  try {
+    const v = Number(localStorage.getItem(SIZE_KEY));
+    return Number.isFinite(v) && v >= SIZE_MIN && v <= 1 ? v : 1;
+  } catch {
+    return 1;
+  }
+};
+const keepSize = (v) => {
+  try {
+    localStorage.setItem(SIZE_KEY, String(v));
+  } catch {
+    // Storage off: it stays this size until the page is left.
+  }
+};
 
 /**
  * The phone's wallpaper, chosen under its Settings (Sean, Oct 2026): light
@@ -217,6 +235,15 @@ export function PhoneProvider({ children, tracked = false }) {
   const panelRef = useRef(null);
   const drag = useRef(null);
   const placed = pos && !small;
+  // Its size (Settings), and minimized to a small bar (Jen, Dec 2026: "in my way … I don't want to have to close the
+  // phone pad and reopen again"): the call goes on; a call coming in, or the phone opened for a call, brings it back.
+  const [scale, setScaleState] = useState(1);
+  const setScale = useCallback((v) => {
+    setScaleState(v);
+    keepSize(v);
+  }, []);
+  const [mini, setMini] = useState(false);
+  useEffect(() => setScaleState(readSize()), []);
 
   useEffect(() => {
     setRecent(readRecent());
@@ -230,9 +257,10 @@ export function PhoneProvider({ children, tracked = false }) {
 
   // Kept on the screen: as it is dragged, when the window grows (Recent, the call's controls), and when the screen shrinks.
   const clamp = useCallback((p) => {
-    const el = panelRef.current;
-    const w = el?.offsetWidth ?? 320;
-    const h = el?.offsetHeight ?? 480;
+    // As it shows on the screen: its size (zoom) and minimized taken in.
+    const r = panelRef.current?.getBoundingClientRect();
+    const w = r?.width || 320;
+    const h = r?.height || 480;
     return {
       x: Math.round(Math.min(Math.max(EDGE, p.x), Math.max(EDGE, window.innerWidth - w - EDGE))),
       y: Math.round(Math.min(Math.max(EDGE, p.y), Math.max(EDGE, window.innerHeight - h - EDGE))),
@@ -572,6 +600,7 @@ export function PhoneProvider({ children, tracked = false }) {
     ({ number = "", leadId = null, leadName = null, call: dialNow = false, fromLink = false } = {}) => {
       // One call at a time: show the one ringing, or going on. Except a call in the computer's calling app,
       // which Lighthouse cannot see end: calling the next lead ends it here, as if End had been pressed.
+      setMini(false);
       const takeOver = active && dialNow && !line.can.hangUp && !call?.test;
       if (ringingRef.current || (active && !takeOver)) {
         setOpen(true);
@@ -641,9 +670,9 @@ export function PhoneProvider({ children, tracked = false }) {
     [active, line]
   );
 
-  // The keyboard, while the phone is open and nothing else is being typed in.
+  // The keyboard, while the phone is open (not minimized) and nothing else is being typed in.
   useEffect(() => {
-    if (!open) return;
+    if (!open || mini) return;
     const onKey = (e) => {
       const t = e.target;
       const typing = t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && !t.hasAttribute("data-phone-number");
@@ -668,7 +697,11 @@ export function PhoneProvider({ children, tracked = false }) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, active, value, lead, press, startCall, endCall]);
+  }, [open, mini, active, value, lead, press, startCall, endCall]);
+  // A call coming in shows the whole phone, to answer it.
+  useEffect(() => {
+    if (ringing) setMini(false);
+  }, [ringing]);
 
   const context = useMemo(() => ({ openPhone, ring, active }), [openPhone, ring, active]);
   const who = call?.lead?.co ? call.lead : lead;
@@ -686,6 +719,32 @@ export function PhoneProvider({ children, tracked = false }) {
           // an open dialog turns the page's pointer events off (dialog.jsx keeps it open for the phone).
           className={cn("fixed z-[60] print:hidden", !placed && "bottom-4 right-4")}
           style={{ pointerEvents: "auto", ...(placed ? { left: pos.x, top: pos.y } : {}) }}>
+          {mini ? (
+            // Minimized (Jen, Dec 2026): a small bar, the call going on; dragged like the phone, opened again by its arrow.
+            <div ref={panelRef} role="group" aria-label="Phone, minimized" data-phone-mini
+              onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}
+              title={small ? undefined : "Drag to move it"}
+              className={cn("flex items-center gap-2 rounded-full border border-[var(--panel-border)] bg-card py-1.5 pl-3 pr-1.5 shadow-lg",
+                !small && "touch-none [&_button]:cursor-pointer", !small && (dragging ? "cursor-grabbing select-none" : "cursor-grab"))}>
+              <Phone className={cn("size-4 shrink-0", active ? "text-emerald-500" : "text-muted-foreground")} aria-hidden />
+              <span className="min-w-0 max-w-[16rem] truncate text-xs">
+                <span className="font-semibold">{active ? (ringingOut ? "Calling…" : callClock(now - call.answeredAt)) : "Phone"}</span>
+                {active && who?.co ? <span className="text-muted-foreground"> · {who.co}</span> : !active ? <span className="text-muted-foreground"> · Ready</span> : null}
+              </span>
+              {active && (line.can.hangUp || call?.test) ? (
+                <button type="button" onClick={endCall} aria-label="End the call" title="End the call" data-phone-mini-end
+                  className="flex size-7 items-center justify-center rounded-full bg-rose-500 text-white transition-transform hover:scale-105 active:scale-95">
+                  <PhoneOff className="size-3.5" />
+                </button>
+              ) : null}
+              <button type="button" onClick={() => setMini(false)} aria-label="Open the phone" title="Open the phone" data-phone-restore
+                className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                <ChevronUp className="size-4" />
+              </button>
+            </div>
+          ) : (
+          // Its size, from Settings (Jen, Dec 2026): the whole phone, shown smaller.
+          <div className="relative" style={scale < 1 ? { zoom: scale } : undefined} data-phone-size={scale}>
           {/* Made to look like a phone, so it stands out over the page (Sean, Oct 2026; globals.css): its side buttons. */}
           <span aria-hidden className="phone-side-key phone-side-key-left top-[5.5rem] h-7" />
           <span aria-hidden className="phone-side-key phone-side-key-left top-[8.75rem] h-12" />
@@ -755,6 +814,13 @@ export function PhoneProvider({ children, tracked = false }) {
                       <Icon className="size-4" />
                     </button>
                   ))}
+                  {/* Out of the way without closing it (Jen, Dec 2026): a call goes on; not while one rings. */}
+                  {!ringing ? (
+                    <button type="button" onClick={() => setMini(true)} aria-label="Minimize the phone" title="Minimize" data-phone-minimize
+                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                      <Minus className="size-4" />
+                    </button>
+                  ) : null}
                   {/* Closed when no call is on or ringing: it has no button of its own to come back by (Sean, Oct 2026). */}
                   {!active && !ringing ? (
                     <button type="button" onClick={() => setOpen(false)} aria-label="Close the phone" title="Close" data-phone-close
@@ -799,7 +865,7 @@ export function PhoneProvider({ children, tracked = false }) {
                 </div>
               ) : tab === "settings" ? (
                 <PhoneSettings wallpaper={wallpaper} onWallpaper={setWallpaper} callBackground={callBackground} onCallBackground={setCallBackground}
-                  onDone={() => setTab("keypad")} />
+                  scale={scale} onScale={setScale} onDone={() => setTab("keypad")} />
               ) : tab === "recent" ? (
                 <Recent list={recent} disabled={active} onPick={(r) => { setValue(r.number); setLead(r.leadId ? { id: r.leadId, co: r.co } : null); setChecked(null); setTab("keypad"); }}
                   onCall={(r) => { setValue(r.number); setTab("keypad"); startCall(r.number, r.leadId ? { id: r.leadId, co: r.co } : null); }}
@@ -950,6 +1016,8 @@ export function PhoneProvider({ children, tracked = false }) {
               <div aria-hidden className="phone-home-bar mt-auto" />
             </div>
           </section>
+          </div>
+          )}
         </div>
       ) : null}
 
@@ -984,7 +1052,7 @@ function CallerAvatar({ who, waves = null, className }) {
  * what plays behind a call (the one picked playing in its swatch), and its ringtone (Sean, Nov 2026),
  * heard as it is picked. All kept on this computer.
  */
-function PhoneSettings({ wallpaper, onWallpaper, callBackground, onCallBackground, onDone }) {
+function PhoneSettings({ wallpaper, onWallpaper, callBackground, onCallBackground, scale = 1, onScale, onDone }) {
   const [ringtone, setRingtone] = useState("classic");
   const [playing, setPlaying] = useState(null);
   const [muted, setMuted] = useState(false);
@@ -1010,7 +1078,16 @@ function PhoneSettings({ wallpaper, onWallpaper, callBackground, onCallBackgroun
   };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4" data-phone-settings>
-      <div className="text-[0.66rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">Wallpaper</div>
+      {/* How big the phone is (Jen, Dec 2026), from 60% to full size; minimize it from its bar too. */}
+      <div className="flex items-center justify-between text-[0.66rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+        <span>Phone size</span>
+        <span className="tabular-nums tracking-normal">{Math.round(scale * 100)}%</span>
+      </div>
+      <input type="range" min={SIZE_MIN} max={1} step={0.05} value={scale} onChange={(e) => onScale?.(Number(e.target.value))}
+        aria-label="Phone size" className="mt-2 w-full accent-[var(--primary)]" data-phone-size-range />
+      <p className="mt-1 text-[0.66rem] text-muted-foreground">Or press − at the top to minimize it to a small bar while you work.</p>
+
+      <div className="mt-6 text-[0.66rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">Wallpaper</div>
       <div role="radiogroup" aria-label="Wallpaper" className="mt-3 grid grid-cols-3 gap-3">
         {WALLPAPERS.map(([k, label]) => (
           <button key={k} type="button" role="radio" aria-checked={wallpaper === k} onClick={() => onWallpaper(k)} data-wallpaper-pick={k}

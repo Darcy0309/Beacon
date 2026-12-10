@@ -197,6 +197,35 @@ try {
   check("…as does its corner button", Boolean(await until(async () => { const b = await box(); return b && !b.placed; })));
   check("…and docked there, corner messages move aside again", await mover.ev(`document.documentElement.hasAttribute('data-phone-open')`));
 
+  section("Smaller, and minimized (Jen, Dec 2026)");
+  const width = () => mover.ev(`Math.round(document.querySelector('[data-phone-panel]')?.getBoundingClientRect().width ?? 0)`);
+  await sleep(400);
+  const full = await width();
+  await mover.click('[data-phone-tab="settings"]');
+  await until(() => mover.ev(`!!document.querySelector('[data-phone-size-range]')`));
+  await mover.fill("[data-phone-size-range]", "0.7");
+  check("Settings › Phone size makes the whole phone smaller", Boolean(await until(async () => Math.abs((await width()) - full * 0.7) <= 3)), `${full} → ${await width()}`);
+  check("…kept on this computer", (await mover.ev(`localStorage.getItem('lighthouse.phone.size')`)) === "0.7");
+  await mover.go("/work", 4000);
+  await mover.ev(`window.dispatchEvent(new CustomEvent('lighthouse:phone'))`);
+  check("…the same size when it opens again", Boolean(await until(async () => Math.abs((await width()) - full * 0.7) <= 3)), String(await width()));
+  check("…still in the screen's corner", await mover.ev(`(() => { const r = document.querySelector('[data-phone-panel]').getBoundingClientRect(); return r.right <= innerWidth && r.bottom <= innerHeight && r.right > innerWidth - 40; })()`));
+  await mover.click("[data-phone-minimize]");
+  check("− minimizes it to a small bar", Boolean(await until(() => mover.ev(`!!document.querySelector('[data-phone-mini]') && !document.querySelector('[data-phone-panel]')`)))
+    && (await mover.ev(`document.querySelector('[data-phone-mini]').getBoundingClientRect().height`)) < 60);
+  await mover.key("5");
+  await mover.click("[data-phone-restore]");
+  check("…its arrow opens it again, as it was", Boolean(await until(async () => (await mover.ev(`!!document.querySelector('[data-phone-panel]')`)) && Math.abs((await width()) - full * 0.7) <= 3)), String(await width()));
+  check("…keys typed while it was minimized didn't dial", (await mover.ev(`document.querySelector('[data-phone-number]')?.value ?? ''`)) === "");
+  await mover.click("[data-phone-minimize]");
+  await until(() => mover.ev(`!!document.querySelector('[data-phone-mini]')`));
+  await mover.ev(`window.dispatchEvent(new CustomEvent('lighthouse:phone', { detail: { number: '6025550123' } }))`);
+  check("a Call button opens it from the bar", Boolean(await until(() => mover.ev(`!!document.querySelector('[data-phone-panel]')`))));
+  await mover.click('[data-phone-tab="settings"]');
+  await until(() => mover.ev(`!!document.querySelector('[data-phone-size-range]')`));
+  await mover.fill("[data-phone-size-range]", "1");
+  check("…and back to full size", Boolean(await until(async () => Math.abs((await width()) - full) <= 2)), String(await width()));
+
   section("A call coming in: ringing, Answer and Decline");
   // A session of its own, the desktop notifications allowed and nobody looking at the page, as when it rings unseen.
   const ringerContext = await browser.newContext({ as: "sean@beacon.test" });
