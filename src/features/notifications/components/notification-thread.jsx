@@ -16,6 +16,7 @@ import { setActiveChat, announceNotificationsChanged } from "@/features/notifica
 import { useLive } from "@/features/notifications/live";
 import EmojiPicker from "@/features/notifications/components/emoji-picker";
 import GifPicker from "@/features/notifications/components/gif-picker";
+import { AttachFile, ChatFile } from "@/features/notifications/components/chat-file";
 import { VoicePlayer, VoiceRecorder } from "@/features/notifications/components/voice-message";
 import { QUICK_REACTIONS, onlyEmoji } from "@/lib/emoji";
 import LinkedText from "@/components/shared/linked-text";
@@ -27,6 +28,8 @@ import { cn } from "@/lib/utils";
 const MAX = 1000;
 // What a message with no text says it is (reply_to_notification() writes these, for the bell).
 const STAND_IN = { voice: "🎤 Voice message", gif: "GIF" };
+/** What a message with no words says it is: "🎤 Voice message", "GIF", or a file's name (Dec 2026), as the database writes it. */
+const standIn = (att) => (att?.kind === "file" ? `📎 ${att.name ?? "File"}` : STAND_IN[att?.kind]);
 
 // Postgres and the browser write timestamps differently ("+00:00" vs "Z"), so compare as dates.
 const byTime = (a, b) =>
@@ -48,7 +51,7 @@ function dayLabel(iso) {
 /** A line saying what a message is, for a quote of it. */
 function snippet(m) {
   const kind = m?.attachment?.kind ?? m?.kind;
-  if (kind && (!m.body || m.body === STAND_IN[kind])) return STAND_IN[kind] ?? "Attachment";
+  if (kind && (!m.body || m.body === standIn(m.attachment ?? { kind }))) return standIn(m.attachment ?? { kind }) ?? "Attachment";
   const t = String(m?.body || m?.title || "").replace(/\s+/g, " ").trim();
   return t.length > 120 ? `${t.slice(0, 117)}…` : t;
 }
@@ -226,7 +229,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
     const tempId = `pending-${Date.now()}`;
     const quoted = quote;
     setExtra((xs) => [...xs, {
-      id: tempId, mine: true, pending: true, body: body || (attachment ? STAND_IN[attachment.kind] : ""), reply_to: target,
+      id: tempId, mine: true, pending: true, body: body || (attachment ? standIn(attachment) : ""), reply_to: target,
       quote_id: quoted?.id ?? null, attachment, reactions: [], read_at: null, created_at: new Date().toISOString(),
     }]);
     setQuote(null);
@@ -327,7 +330,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
             // A reply's title is only "Re: …"; show a subject on the messages that started something.
             const subject = !m.reply_to && m.title ? m.title : null;
             const att = m.attachment?.kind ? m.attachment : null;
-            const text = att && m.body === STAND_IN[att.kind] ? "" : m.body || (subject || att ? "" : m.title);
+            const text = att && m.body === standIn(att) ? "" : m.body || (subject || att ? "" : m.title);
             const big = !att && !subject && onlyEmoji(text);
             const q = m.quote_id ? (byId.get(m.quote_id) ? { ...byId.get(m.quote_id), text: snippet(byId.get(m.quote_id)) } : m.quote ? { ...m.quote, text: snippet(m.quote) } : null) : null;
             const groups = Object.entries((m.reactions ?? []).reduce((acc, r) => { (acc[r.emoji] ??= []).push(r.user_id); return acc; }, {}));
@@ -365,6 +368,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
                       ) : null}
                       {subject ? <div className={cn("font-semibold", (text || att) && "mb-0.5")}>{subject}</div> : null}
                       {att?.kind === "voice" ? <VoicePlayer path={att.path} seconds={att.seconds} mine={m.mine} /> : null}
+                      {att?.kind === "file" ? <ChatFile att={att} mine={m.mine} /> : null}
                       {att?.kind === "gif" ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={att.url} alt={att.title || "GIF"} width={att.width} height={att.height} loading="lazy" data-gif-message
@@ -452,6 +456,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
                     <span className="rounded border border-current px-0.5 text-[0.6rem] font-bold leading-tight">GIF</span>
                   </Button>
                 </GifPicker>
+                <AttachFile onSend={(attachment) => deliver({ attachment })} disabled={pending} />
               </div>
             ) : null}
             {!recording ? (

@@ -12,6 +12,7 @@ import { announceNotificationsChanged } from "@/features/notifications/active-ch
 import { useLive } from "@/features/notifications/live";
 import EmojiPicker from "@/features/notifications/components/emoji-picker";
 import GifPicker from "@/features/notifications/components/gif-picker";
+import { AttachFile, ChatFile } from "@/features/notifications/components/chat-file";
 import LinkedText from "@/components/shared/linked-text";
 import { initialsOf } from "@/lib/format";
 import { reach } from "@/lib/reach";
@@ -91,17 +92,18 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
-  /** Send what's written, or a GIF (what's written stays for later). */
-  const send = async (gif = null) => {
-    const body = gif ? "" : text.trim();
-    if ((!body && !gif) || sending) return;
+  /** Send what's written, or a GIF or a file (Dec 2026; what's written stays for later). True once sent. */
+  const send = async (attachment = null) => {
+    const body = attachment ? "" : text.trim();
+    if ((!body && !attachment) || sending) return false;
     setSending(true);
-    const { data, error } = await supabase.current.rpc("chat_group_send", { p_group: groupId, p_body: body, p_attachment: gif });
+    const { data, error } = await supabase.current.rpc("chat_group_send", { p_group: groupId, p_body: body, p_attachment: attachment });
     setSending(false);
-    if (error) { toast.error(error.message); return; }
-    if (!gif) setText("");
+    if (error) { toast.error(error.message); return false; }
+    if (!attachment) setText("");
     newest.current = Math.max(newest.current, data.id);
     setMessages((ms) => (ms.some((m) => m.id === data.id) ? ms : [...ms, data]));
+    return true;
   };
 
   const insertEmoji = (e) => {
@@ -204,6 +206,9 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
                       loading="lazy" data-gif-message className="my-0.5 block h-auto max-h-64 w-auto max-w-full rounded-xl"
                       onLoad={() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }} />
                   ) : null}
+                  {m.attachment?.kind === "file" ? (
+                    <ChatFile att={m.attachment} mine={m.mine} onLoad={() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }} />
+                  ) : null}
                   {m.body ? <p className="whitespace-pre-wrap break-words"><LinkedText text={m.body} /></p> : null}
                   <p className={cn("mt-0.5 text-right text-[0.62rem]", m.mine ? "text-primary-foreground/70" : "text-muted-foreground")}>{time(m.created_at)}</p>
                 </div>
@@ -224,6 +229,7 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
               <span className="rounded border border-current px-0.5 text-[0.6rem] font-bold leading-tight">GIF</span>
             </Button>
           </GifPicker>
+          <AttachFile onSend={send} disabled={sending} />
         </div>
         <Textarea ref={boxRef} name="body" rows={1} value={text} maxLength={1000} aria-label="Message the group"
           placeholder="Message the group" className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto"

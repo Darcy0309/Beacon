@@ -90,7 +90,7 @@ export async function clearNotificationHistory() {
  * Reply to a notification in your inbox. It goes to the person who sent it
  * and lands in their bell; reply_to_notification() checks it is yours and
  * that they can still receive it. With `quote`, the message it answers; with
- * `attachment` (JSON: a voice message or a GIF; Oct 2026), the text may be
+ * `attachment` (JSON: a voice message or a GIF, Oct 2026; a file, Dec 2026), the text may be
  * left out.
  */
 export async function replyToNotification(formData) {

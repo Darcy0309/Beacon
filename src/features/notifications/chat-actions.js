@@ -80,7 +80,7 @@ export async function sendChatMessage(formData) {
   }
 
   // The first message to them: a direct message, as the composer sends one (its rules: who may write to whom).
-  if (attachment) return fail("Write them a message first; voice messages and GIFs can follow once they reply.");
+  if (attachment) return fail("Write them a message first; voice messages, GIFs and files can follow once they reply.");
   if (!body) return fail("Write a message first");
   const { data: sent, error } = await supabase.rpc("send_notification", {
     p_user_ids: [Number(to)], p_roles: [], p_title: body.length > 80 ? `${body.slice(0, 79)}…` : body, p_body: body, p_link: null, p_projects: [],
