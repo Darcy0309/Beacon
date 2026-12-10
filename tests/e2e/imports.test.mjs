@@ -224,6 +224,36 @@ try {
     check("it imports the rest, saying so", /1 on other clients' lists/.test(said ?? ""), said);
     check("…and the import's history counts it", sql(`select other_count from public.import_batches where project_id = ${project} and file_name = 'other-clients.csv'`) === "1");
     check("the one on their list is not loaded here", sql(`select count(*) from public.leads where project_id = ${project} and company_name like ${lit(`${TAG} Theirs%`)}`) === "0");
+
+    // Sean (Dec 2026): a list all on other clients' lists, but some of it appointments and leads for this client: those
+    // go in, so the work done is still reported, and the rest are left off as Deletions.
+    for (const [name, phone] of [["Their Appt", "715-555-3011"], ["Their Lead", "715-555-3012"], ["Their Name", "715-555-3013"]]) {
+      sql(`insert into public.leads (project_id, company_name, phone, zip) values (${ruralProject}, ${lit(`${TAG} ${name}`)}, '${phone}', '54481')`);
+    }
+    const stagesFile = path.join(path.dirname(file), "stages.csv");
+    writeFileSync(stagesFile, ["Company,Phone,ZIP,Call Result DBDV",
+      `"${TAG} Their Appt",715-555-3011,54481,Appointment`, `"${TAG} Their Lead",715-555-3012,54481,Lead`, `"${TAG} Their Name",715-555-3013,54481,Viable-Left Message`].join("\n"));
+    await chooseFile(admin, stagesFile);
+    const summary = () => admin.ev(`document.querySelector('[data-import-summary]')?.textContent ?? ''`);
+    await until(async () => /3 of 3 rows/.test(await summary()), { timeout: 15000 });
+    await admin.click("[data-other-clients-open]");
+    await admin.fill("[data-other-group]", String(group));
+    await admin.fill("[data-other-state]", "WI");
+    await until(() => admin.ev(`!!document.querySelector('[data-other-project="${ruralProject}"]')`));
+    await admin.click("[data-other-all]");
+    check("all three on their list: none would come in", Boolean(await until(async () => /0 of 3 rows/.test(await summary()), { timeout: 15000 })), await summary());
+    await admin.fill("[data-others-mode]", "leads");
+    check("the appointments and leads: two", Boolean(await until(async () => /2 of 3 rows/.test(await summary()))), await summary());
+    await admin.fill("[data-others-mode]", "appts");
+    check("only the appointments: one", Boolean(await until(async () => /1 of 3 rows/.test(await summary()))), await summary());
+    await admin.click("[data-show-others]");
+    await until(() => admin.ev(`!!document.querySelector('[data-other-stage]')`));
+    check("…each marked what it is", (await admin.ev(`[...document.querySelectorAll('[data-other-stage]')].map((e) => e.dataset.otherStage).sort().join(',')`)) === "Appointment,Lead");
+    await admin.ev(`document.querySelector('[data-save-other-deletions]').click()`);
+    await admin.click("button[type=submit]", "Import leads");
+    const stages = await admin.waitToast(/Imported 1 of 3/, 20000);
+    check("it imports the appointment", /Imported 1 of 3/.test(stages ?? "") && sql(`select count(*) from public.leads where project_id = ${project} and company_name = ${lit(`${TAG} Their Appt`)}`) === "1", stages);
+    check("…and the other two are Deletions for this client", sql(`select string_agg(company_name, ',' order by company_name) from public.client_removals where company_id = ${company} and reason = 'deletion' and note like 'On another client''s list%'`) === `${TAG} Their Lead,${TAG} Their Name`);
   } finally {
     sql(`delete from public.leads where project_id = ${ruralProject}`);
     sql(`delete from public.projects where id = ${ruralProject}`);
@@ -246,8 +276,8 @@ try {
     check("…not the project itself", !(await admin.ev(`!!document.querySelector('[data-other-project="${project}"]')`)));
     await admin.ev(`document.querySelector('[data-other-project="${sibling}"]').click()`);
     check("…ticked, the name on it is found", Boolean(await until(async () => /1 of 2 rows/.test(await admin.ev(`document.querySelector('[data-import-summary]')?.textContent ?? ''`)), { timeout: 15000 })));
-    await admin.ev(`document.querySelector('[data-others-in]').click()`);
-    check("“Import these anyway” puts it back", Boolean(await until(async () => /2 of 2 rows/.test(await admin.ev(`document.querySelector('[data-import-summary]')?.textContent ?? ''`)))));
+    await admin.fill("[data-others-mode]", "all");
+    check("“Import all of them” puts it back", Boolean(await until(async () => /2 of 2 rows/.test(await admin.ev(`document.querySelector('[data-import-summary]')?.textContent ?? ''`)))));
     await admin.click("button[type=submit]", "Import leads");
     const said = await admin.waitToast(/Imported 2 of 2/, 20000);
     check("…and both are imported", /Imported 2 of 2/.test(said ?? "") && sql(`select count(*) from public.leads where project_id = ${project} and company_name in (${lit(`${TAG} Ours Already`)}, ${lit(`${TAG} Brand New`)})`) === "2", said);

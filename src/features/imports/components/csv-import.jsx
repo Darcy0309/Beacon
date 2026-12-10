@@ -13,7 +13,7 @@ import { importChecks, importLeadsCsv } from "@/features/imports/actions";
 import { cn } from "@/lib/utils";
 import { reach } from "@/lib/reach";
 import { MAX_IMPORT_MB, MAX_SOURCE_MB, TEMPLATE_HEADERS, csvText, keepColumns, parseCsv, rowsToImport } from "@/lib/csv";
-import { findDuplicates, removalMatcher, reasonLabel, stageOf } from "@/lib/dedupe";
+import { findDuplicates, othersLoad, removalMatcher, reasonLabel, stageOf } from "@/lib/dedupe";
 import { campaignCsv, campaignHeadings } from "@/lib/campaign-csv";
 
 // The template: every column the import reads, as a CSV of headings only; a campaign type's, laid out as it is (Nov 2026).
@@ -111,8 +111,11 @@ export default function CsvImport({ projects = [], checkProjects = [], campaigns
   const [showOthers, setShowOthers] = useState(false);
   // The duplicates left off saved as Deletions for the client, only when asked (Sean, Nov 2026: not on its own).
   const [saveDeletions, setSaveDeletions] = useState(false);
-  // Names found on the other projects checked: left out unless these are to go in anyway.
-  const [othersIn, setOthersIn] = useState(false);
+  // Names found on the other projects checked: left out, or (Sean, Dec 2026) their appointments, or leads too, or
+  // every one, go in anyway; those left out saved as Deletions for this client when asked.
+  const [othersMode, setOthersMode] = useState("none");
+  const [saveOtherDeletions, setSaveOtherDeletions] = useState(false);
+  const othersIn = othersMode === "all";
   // Other clients' projects to check the list against (Oct 2026): chosen by Agency Group and territory, then ticked.
   const [checkIds, setCheckIds] = useState(() => new Set());
   const checking = useRef(null);
@@ -258,6 +261,8 @@ export default function CsvImport({ projects = [], checkProjects = [], campaigns
     // In anyway: the server need not look for them on the other projects again.
     form.set("check_projects", othersIn ? "" : [...checkIds].join(","));
     form.set("save_deletions", saveDeletions ? "1" : "");
+    form.set("others_keep", othersMode);
+    form.set("save_other_deletions", saveOtherDeletions && othersMode !== "all" ? "1" : "");
     form.set("dropped", JSON.stringify(dropped.map((i) => {
       const l = p.rows[i].lead;
       return { company_name: l.company_name, contact_name: l.contact_name, phone: l.phone, ein: l.ein, address: l.address, city: l.city, state: l.state, zip: l.zip };
@@ -299,7 +304,10 @@ export default function CsvImport({ projects = [], checkProjects = [], campaigns
   });
 
   const dropped = plan ? droppedOf(plan, keep) : [];
-  const toImport = plan ? plan.rows.length - dropped.length - plan.removedRows.length - plan.existingRows.length - (othersIn ? 0 : plan.otherRows.length) : 0;
+  // Of the names on the other projects, those going in anyway.
+  const othersLoaded = plan ? plan.otherRows.filter(({ i }) => othersLoad(plan.rows[i], othersMode)).length : 0;
+  const othersCount = (mode) => (plan ? plan.otherRows.filter(({ i }) => othersLoad(plan.rows[i], mode)).length : 0);
+  const toImport = plan ? plan.rows.length - dropped.length - plan.removedRows.length - plan.existingRows.length - (plan.otherRows.length - othersLoaded) : 0;
   const changeChecks = (ids) => {
     setCheckIds(ids);
     recheck(inputRef.current?.files?.[0] ?? null, projectId, ids);
@@ -550,14 +558,27 @@ export default function CsvImport({ projects = [], checkProjects = [], campaigns
                         {showOthers ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
                         <Users className="size-4 text-violet-500" />
                         <span>
-                          <span className="font-semibold tabular-nums" data-others-count>{plan.otherRows.length.toLocaleString()}</span> on the other projects checked, {othersIn ? "imported anyway" : "left out"}
+                          <span className="font-semibold tabular-nums" data-others-count>{plan.otherRows.length.toLocaleString()}</span> on the other projects checked, {othersIn ? "imported anyway" : othersLoaded ? `${othersLoaded.toLocaleString()} imported anyway, the rest left out` : "left out"}
                         </span>
                         <span className="ml-auto shrink-0 font-semibold text-primary">{showOthers ? "Hide" : "Show"}</span>
                       </button>
-                      <label className="flex cursor-pointer items-center gap-2 border-t border-[var(--panel-border)] px-3 py-2 text-xs">
-                        <input type="checkbox" checked={othersIn} onChange={(e) => setOthersIn(e.target.checked)} className="size-4 accent-[var(--primary)]" data-others-in />
-                        Import these anyway
-                      </label>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--panel-border)] px-3 py-2 text-xs">
+                        <label className="flex items-center gap-2">
+                          Import
+                          <Select value={othersMode} onChange={(e) => setOthersMode(e.target.value)} className="h-8 w-auto text-xs" aria-label="Which of these to import" data-others-mode>
+                            <option value="none">none of them</option>
+                            <option value="appts">only the appointments ({othersCount("appts").toLocaleString()})</option>
+                            <option value="leads">the appointments and leads ({othersCount("leads").toLocaleString()})</option>
+                            <option value="all">all of them ({plan.otherRows.length.toLocaleString()})</option>
+                          </Select>
+                        </label>
+                        {othersIn ? null : (
+                          <label className="flex cursor-pointer items-center gap-2">
+                            <input type="checkbox" checked={saveOtherDeletions} onChange={(e) => setSaveOtherDeletions(e.target.checked)} className="size-4 accent-[var(--primary)]" data-save-other-deletions />
+                            Save the {(plan.otherRows.length - othersLoaded).toLocaleString()} left out as Deletions for this client
+                          </label>
+                        )}
+                      </div>
                       {showOthers ? (
                         <ul className="max-h-72 divide-y divide-[var(--panel-border)] overflow-y-auto border-t border-[var(--panel-border)] text-xs">
                           {plan.otherRows.map(({ i, entry }) => (
@@ -568,6 +589,8 @@ export default function CsvImport({ projects = [], checkProjects = [], campaigns
                               </span>
                               <span className="shrink-0 truncate text-muted-foreground">{entry.project}</span>
                               {entry.result ? <ToneBadge tone="violet">{entry.result}</ToneBadge> : null}
+                              {/* In this list: an appointment or a lead goes in when chosen above (Sean, Dec 2026). */}
+                              {stageOf(plan.rows[i]).rank ? <span data-other-stage={stageOf(plan.rows[i]).label}><ToneBadge tone={othersLoad(plan.rows[i], othersMode) ? "cyan" : "amber"}>{stageOf(plan.rows[i]).label}</ToneBadge></span> : null}
                             </li>
                           ))}
                         </ul>

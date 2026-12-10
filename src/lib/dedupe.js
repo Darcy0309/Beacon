@@ -77,6 +77,15 @@ export function stageOf(row) {
 }
 
 /**
+ * Of the names a list has that are on other clients' lists, which still go in (Sean, Dec 2026: "only load the 20
+ * appointments and the remaining 480 will be marked as deletions", so the work already done is still reported):
+ *   "none"   none of them      "appts"  its appointments
+ *   "leads"  its appointments and leads      "all"  every one
+ */
+export const OTHERS_MODES = ["none", "appts", "leads", "all"];
+export const othersLoad = (row, mode) => mode === "all" || (mode === "leads" && stageOf(row).rank >= 1) || (mode === "appts" && stageOf(row).rank === 2);
+
+/**
  * Which record of a group to keep: the one that got furthest (an appointment, then a lead, then a name), then
  * the FEIN, then the most people named, then the most filled in; the first in the file when they tie.
  */

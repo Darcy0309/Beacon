@@ -7,7 +7,7 @@ import { MAX_IMPORT_MB, dayAt, parseCsv, resultSpelling, rowsToImport, staffMatc
 import { campaignCsv } from "@/lib/campaign-csv";
 import { readProjectCampaign } from "@/features/campaign-types/queries";
 import { appointmentSpan } from "@/lib/appointment-links";
-import { reasonLabel, removalMatcher } from "@/lib/dedupe";
+import { OTHERS_MODES, othersLoad, reasonLabel, removalMatcher } from "@/lib/dedupe";
 import { check, currentAppUser, fail, logActivity, n, ok, s } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { schemas } from "@/lib/validate";
@@ -227,6 +227,10 @@ export async function importLeadsCsv(prevState, formData) {
   let onOthers = 0;
   // What the import's review lists (Sean, Dec 2026): each name left off, and why.
   const leftOff = [];
+  // Names on other clients' lists (Sean, Dec 2026): which still go in (its appointments, or leads too), and the
+  // rest, saved as Deletions for this client when asked.
+  const othersMode = OTHERS_MODES.includes(String(formData.get("others_keep"))) ? String(formData.get("others_keep")) : "none";
+  const othersOff = [];
   try {
     const [removals, family, others] = await Promise.all([
       removalsOf(supabase, project.company_id),
@@ -248,8 +252,11 @@ export async function importLeadsCsv(prevState, formData) {
       } else if (on) {
         existing++;
         leftOff.push(reported(row.lead, "Already on the project", [on.project, on.result].filter(Boolean).join(" · ") || null));
+      } else if (other && othersLoad(row, othersMode)) {
+        kept.push(row);
       } else if (other) {
         onOthers++;
+        othersOff.push(row.lead);
         leftOff.push(reported(row.lead, "On another client's list", [other.project, other.result].filter(Boolean).join(" · ") || null));
       } else kept.push(row);
     }
@@ -572,6 +579,22 @@ export async function importLeadsCsv(prevState, formData) {
       })));
       if (dropError) console.error("[import] deletions failed:", dropError.message);
       else deletions += Math.min(IMPORT_CHUNK, dropped.length - i);
+    }
+  }
+
+  // The names on other clients' lists left off, as Deletions for this client when asked (Sean, Dec 2026).
+  if (project.company_id && othersOff.length && formData.get("save_other_deletions") === "1") {
+    const text = (v, max) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+    const rows = othersOff.map((l) => ({
+      company_name: text(l.company_name, 200), contact_name: text(l.contact_name, 200), phone: text(l.phone, 40), ein: text(l.ein, 20),
+      address: text(l.address, 200), city: text(l.city, 100), state: text(l.state, 2), zip: text(l.zip, 10),
+    })).filter((d) => d.company_name);
+    for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {
+      const { error: offError } = await supabase.from("client_removals").insert(rows.slice(i, i + IMPORT_CHUNK).map((d) => ({
+        ...d, company_id: project.company_id, reason: "deletion", source: "import", note: `On another client's list, left off ${file.name}`, removed_by: me?.id ?? null,
+      })));
+      if (offError) console.error("[import] deletions failed:", offError.message);
+      else deletions += Math.min(IMPORT_CHUNK, rows.length - i);
     }
   }
 
