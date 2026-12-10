@@ -13,6 +13,7 @@ import { useLive } from "@/features/notifications/live";
 import EmojiPicker from "@/features/notifications/components/emoji-picker";
 import GifPicker from "@/features/notifications/components/gif-picker";
 import { AttachFile, ChatFile } from "@/features/notifications/components/chat-file";
+import PeopleSide, { onSide } from "@/features/notifications/components/people-side";
 import LinkedText from "@/components/shared/linked-text";
 import { initialsOf } from "@/lib/format";
 import { reach } from "@/lib/reach";
@@ -36,6 +37,8 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
   const [sending, setSending] = useState(false);
   const [adding, setAdding] = useState(false);
   const [find, setFind] = useState("");
+  // Adding Signature's people or a client's (Sean, Dec 2026): Signature's to start with.
+  const [side, setSide] = useState("staff");
   const [gone, setGone] = useState(false);
   const listRef = useRef(null);
   const boxRef = useRef(null);
@@ -116,7 +119,7 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
 
   const inIt = new Set(members.map((m) => m.id));
   const q = find.trim().toLowerCase();
-  const addable = people.filter((p) => !inIt.has(p.id) && (!q || p.name.toLowerCase().includes(q)));
+  const addable = people.filter((p) => !inIt.has(p.id) && onSide(p, side) && (!q || p.name.toLowerCase().includes(q) || (p.company ?? "").toLowerCase().includes(q)));
   const add = async (id) => {
     const r = await reach(() => addToChatGroup(groupId, [id]));
     if (!r?.ok) { toast.error(r?.error ?? "They couldn't be added."); return; }
@@ -153,7 +156,7 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
           </span>
         </span>
         {group?.mayAdd ? (
-          <Button size="sm" variant={adding ? "secondary" : "outline"} data-group-add onClick={() => { setAdding((a) => !a); setFind(""); }}>
+          <Button size="sm" variant={adding ? "secondary" : "outline"} data-group-add onClick={() => { setAdding((a) => !a); setFind(""); setSide("staff"); }}>
             <UserPlus className="size-3.5" /> Add people
           </Button>
         ) : null}
@@ -165,11 +168,12 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
       {adding ? (
         <div className="border-b border-[var(--panel-border)] px-4 py-3">
           <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find someone" aria-label="Find someone" className="h-8 text-sm" />
+          <PeopleSide side={side} onSide={setSide} people={people.filter((p) => !inIt.has(p.id))} className="mt-2" />
           <div className="mt-2 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
             {addable.length ? addable.slice(0, 40).map((p) => (
               <button key={p.id} type="button" data-group-add-person={p.id} onClick={() => add(p.id)}
                 className="cursor-pointer rounded-md border border-[var(--panel-border)] px-2 py-1 text-xs transition-colors hover:border-primary/50 hover:text-primary">
-                + {p.name}
+                + {p.name}{p.client && p.company ? <span className="text-muted-foreground"> · {p.company}</span> : null}
               </button>
             )) : <span className="text-xs text-muted-foreground">No one else to add.</span>}
           </div>

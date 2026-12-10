@@ -32,7 +32,10 @@ export async function chatConversations() {
     // Names only, no roles (Dec 2026).
     conversations: (data ?? []).map((c) => ({ ...c, person: { id: c.person.id, name: c.person.name, active: c.person.active, initials: initialsOf(c.person.name) } })),
     groups: groups.data ?? [],
-    people: (recipients.people ?? []).filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name })),
+    // Signature's people and a client's apart (Sean, Dec 2026: "I don't want someone to accidentally select a client in a
+    // group chat"): a client's with their client's name. A manager's clients are those on their own projects.
+    people: (recipients.people ?? []).filter((p) => p.id !== me.id)
+      .map((p) => ({ id: p.id, name: p.name, ...(p.role === "client" ? { client: true, company: p.company ?? null } : {}) })),
     starts,
   });
 }

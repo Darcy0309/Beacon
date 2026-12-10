@@ -87,7 +87,7 @@ export async function getSentNotifications(limit = 20) {
 export async function getMessageRecipients(me) {
   const supabase = await createClient();
   const [{ data, error }, { data: projects, error: pErr }] = await Promise.all([
-    supabase.from("users").select("id, first_name, last_name, email, role").eq("status", "active").order("first_name"),
+    supabase.from("users").select("id, first_name, last_name, email, role, company:companies!users_company_id_fkey(name)").eq("status", "active").order("first_name"),
     supabase.rpc("message_projects"),
   ]);
   if (error) throw error;
@@ -95,6 +95,7 @@ export async function getMessageRecipients(me) {
   const mine = new Set((projects ?? []).flatMap((p) => p.people ?? []));
   const people = (data ?? [])
     .filter((u) => me?.role === "admin" || ["admin", "manager"].includes(u.role) || mine.has(u.id))
-    .map((u) => ({ id: u.id, name: fullName(u), role: u.role }));
+    // A client's people with their client's name (Dec 2026: the chat lists them apart from Signature's).
+    .map((u) => ({ id: u.id, name: fullName(u), role: u.role, company: u.role === "client" ? (Array.isArray(u.company) ? u.company[0] : u.company)?.name ?? null : null }));
   return { people, projects: (projects ?? []).map((p) => ({ id: p.id, label: p.label, people: p.people ?? [] })) };
 }

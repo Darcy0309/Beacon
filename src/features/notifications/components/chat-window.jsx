@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import NotificationThread from "@/features/notifications/components/notification-thread";
 import GroupThread from "@/features/notifications/components/group-thread";
+import PeopleSide, { onSide } from "@/features/notifications/components/people-side";
 import { chatConversations, chatWith, createChatGroup } from "@/features/notifications/chat-actions";
 import { NOTIFICATIONS_CHANGED } from "@/features/notifications/active-chat";
 import { useLive } from "@/features/notifications/live";
@@ -53,6 +54,8 @@ export default function ChatWindow({ open, onOpenChange }) {
   const [groupName, setGroupName] = useState("");
   const [members, setMembers] = useState([]);
   const [creating, setCreating] = useState(false);
+  // Signature's people or a client's (Sean, Dec 2026): Signature's to start with.
+  const [side, setSide] = useState("staff");
 
   const load = useCallback(async () => {
     const r = await reach(() => chatConversations());
@@ -73,7 +76,7 @@ export default function ChatWindow({ open, onOpenChange }) {
     load();
   });
 
-  const reset = () => { setMode("list"); setFind(""); setGroupName(""); setMembers([]); };
+  const reset = () => { setMode("list"); setFind(""); setGroupName(""); setMembers([]); setSide("staff"); };
 
   const pickPerson = useCallback(async (id) => {
     setPicked({ kind: "dm", id });
@@ -127,12 +130,13 @@ export default function ChatWindow({ open, onOpenChange }) {
   const people = useMemo(() => {
     const talked = new Set((list?.conversations ?? []).map((c) => c.person.id));
     return (list?.people ?? [])
-      .filter((p) => !q || p.name.toLowerCase().includes(q))
+      .filter((p) => onSide(p, side) && (!q || p.name.toLowerCase().includes(q) || (p.company ?? "").toLowerCase().includes(q)))
       .sort((a, b) => (mode === "new" ? Number(talked.has(b.id)) - Number(talked.has(a.id)) : 0) || a.name.localeCompare(b.name));
-  }, [list, q, mode]);
+  }, [list, q, mode, side]);
 
   const toggle = (id) => setMembers((ms) => (ms.includes(id) ? ms.filter((x) => x !== id) : [...ms, id]));
   const nameOf = (id) => list?.people?.find((p) => p.id === id)?.name ?? "";
+  const isClient = (id) => Boolean(list?.people?.find((p) => p.id === id)?.client);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -173,9 +177,10 @@ export default function ChatWindow({ open, onOpenChange }) {
                 {members.length ? (
                   <div className="flex flex-wrap gap-1" data-group-picked>
                     {members.map((id) => (
-                      <button key={id} type="button" onClick={() => toggle(id)}
-                        className="cursor-pointer rounded-md bg-primary/12 px-1.5 py-0.5 text-[0.7rem] font-medium text-primary hover:bg-primary/20">
-                        {nameOf(id)} ×
+                      <button key={id} type="button" onClick={() => toggle(id)} data-group-picked-person={id} data-client={isClient(id) || undefined}
+                        className={cn("cursor-pointer rounded-md px-1.5 py-0.5 text-[0.7rem] font-medium",
+                          isClient(id) ? "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300" : "bg-primary/12 text-primary hover:bg-primary/20")}>
+                        {nameOf(id)}{isClient(id) ? " · client" : ""} ×
                       </button>
                     ))}
                   </div>
@@ -189,6 +194,7 @@ export default function ChatWindow({ open, onOpenChange }) {
                 <Input value={find} onChange={(e) => setFind(e.target.value)} className="h-8 pl-8 text-sm" data-chat-find
                   placeholder={mode === "list" ? "Search conversations" : "Find someone"} aria-label={mode === "list" ? "Search conversations" : "Find someone"} />
               </div>
+              {mode !== "list" ? <PeopleSide side={side} onSide={setSide} people={list?.people ?? []} picked={members} className="mt-2" /> : null}
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
@@ -202,7 +208,10 @@ export default function ChatWindow({ open, onOpenChange }) {
                       onClick={() => (mode === "group" ? toggle(p.id) : pickPerson(p.id))}
                       className={cn("flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted", on && "bg-primary/8")}>
                       <Avatar name={p.name} className="size-8" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {p.name}
+                        {p.client && p.company ? <span className="font-normal text-muted-foreground"> · {p.company}</span> : null}
+                      </span>
                       {mode === "group" ? (
                         <span className={cn("flex size-4.5 items-center justify-center rounded border", on ? "border-primary bg-primary text-primary-foreground" : "border-[var(--panel-border)]")}>
                           {on ? <Check className="size-3" /> : null}
@@ -210,7 +219,11 @@ export default function ChatWindow({ open, onOpenChange }) {
                       ) : null}
                     </button>
                   );
-                }) : <p className="px-3 py-6 text-sm text-muted-foreground">No one by that name.</p>
+                }) : (
+                  <p className="px-3 py-6 text-sm text-muted-foreground">
+                    {q ? "No one by that name." : side === "clients" ? "No clients to pick: a manager's are the clients on their projects." : "No one to pick."}
+                  </p>
+                )
               ) : items.length ? items.map((c) => (
                 <button key={c.key} type="button" onClick={() => (c.kind === "group" ? pickGroup(c.id) : pickPerson(c.id))}
                   {...(c.kind === "group" ? { "data-chat-group": c.id } : { "data-chat-conversation": c.id })}
