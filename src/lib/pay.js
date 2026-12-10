@@ -169,7 +169,10 @@ export function scheduledPeriod(schedule, today, offset = 0) {
  * by start), falling back to two weeks from period_start while it is empty.
  */
 export function payPeriod(today, time = {}, offset = 0) {
-  if (time.pay_period === "custom") {
+  // The schedule wins for the days it covers (Sean, Dec 2026: set 11/30 – 12/11 with the setting still on Weekly,
+  // Pay & Hours showed Dec 7 – 13), whatever the setting; days it doesn't cover follow the setting.
+  const scheduled = time.schedule?.some((p) => p.from <= today && today <= p.to);
+  if (time.pay_period === "custom" || scheduled) {
     const found = scheduledPeriod(time.schedule, today, offset);
     if (found) return found;
     if (time.schedule?.length) {
@@ -223,7 +226,7 @@ export function readPayPeriod(sp, today, time) {
     else if (daysBetween(from, to) > 366) error = "Choose a range of a year or less.";
     if (!error) {
       // One of the schedule's periods, picked from its list: called so, with its pay date.
-      const planned = time?.pay_period === "custom" ? time.schedule?.find((p) => p.from === from && p.to === to) : null;
+      const planned = time?.schedule?.find((p) => p.from === from && p.to === to) ?? null;
       const label = planned ? `Pay period · ${formatRange(from, to)}${planned.payDate ? ` · paid ${formatIso(planned.payDate, "short")}` : ""}` : formatRange(from, to);
       return { period: "custom", from, to, payDate: planned?.payDate ?? null, label, error: null };
     }

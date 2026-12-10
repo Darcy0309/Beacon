@@ -118,6 +118,10 @@ eq("…a day between two periods counts in the one begun", scheduledPeriod(sched
 eq("…before the first, the first", scheduledPeriod(schedule, "2025-06-01")?.from, "2025-12-30");
 eq("…a step past the end: one as long as the last, after it", payPeriod("2026-11-20", custom, 1), { from: "2026-11-25", to: "2026-12-07" });
 eq("…no schedule yet: two weeks from the start day", payPeriod("2026-10-08", { pay_period: "custom", period_start: "2026-10-05", schedule: [] }), { from: "2026-10-05", to: "2026-10-18" });
+// Sean, Dec 2026: the setting left on Weekly, the schedule still counts for the days it covers.
+const weeklyWithSchedule = { pay_period: "weekly", period_start: "2026-10-05", schedule };
+eq("weekly with a schedule: a day it covers is in its period", payPeriod("2026-10-08", weeklyWithSchedule), { from: "2026-09-30", to: "2026-10-13", payDate: "2026-10-15", scheduled: true });
+eq("…a day it doesn't cover: the week, as set", payPeriod("2027-03-03", weeklyWithSchedule), { from: "2027-03-01", to: "2027-03-07" });
 const label = readPayPeriod({}, "2026-10-08", custom).label;
 check("this pay period is named with its pay date", /This pay period · Sep 30 – Oct 13, 2026 · paid Oct 15/.test(label), label);
 const picked = readPayPeriod({ period: "custom", from: "2026-10-14", to: "2026-10-28" }, "2026-10-08", custom);

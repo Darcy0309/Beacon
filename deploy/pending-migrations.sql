@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 69 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 70 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5883,6 +5883,43 @@ begin
     end if;
     execute replace(def, anchor, E'    -- No note on the name (Dec 2026): the internal notes are the callers'', not a log of result changes.\n');
     raise notice 'result change: no more notes on the names changed';
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270428100000_pay_schedule_wins.sql
+-- ==============================================================================================================
+
+-- The Pay Periods list wins for the days it covers (Sean, Dec 2026: "I have the current pay period set for 11/30 -
+-- 12/11 … When a manager got to their Pay & Hours, it's showing Dec 7 - Dec 13 as the pay period"). The schedule only
+-- counted with Settings' Pay period on "Custom schedule"; on Weekly, the week was shown though a period was set for
+-- the day. Now a day in a scheduled period is in that period, whatever the setting; days the list doesn't cover
+-- follow the setting, as before. The app does the same (lib/pay.js payPeriod()).
+--
+-- Changed where it says so, in pay_period_of() as it is now. Safe to run more than once.
+
+do $$
+declare
+  def text;
+  anchor text := E'  if v_kind = ''custom'' then\n';
+begin
+  for def in select pg_get_functiondef(p.oid) from pg_proc p where p.proname = 'pay_period_of' and p.pronamespace = 'public'::regnamespace loop
+    if position('The schedule wins (Dec 2026)' in def) > 0 then
+      continue;
+    end if;
+    if position(anchor in def) = 0 then
+      raise warning 'pay schedule: pay_period_of is not as expected; left as it is';
+      continue;
+    end if;
+    execute replace(def, anchor,
+         E'  -- The schedule wins (Dec 2026): a day in a scheduled period is in it, whatever the setting.\n'
+      || E'  if v_kind <> ''custom'' and exists (select 1 from public.pay_periods p where p.starts_on <= v_day and v_day <= p.ends_on) then\n'
+      || E'    v_kind := ''custom'';\n'
+      || E'  end if;\n'
+      || anchor);
+    raise notice 'pay schedule: a scheduled period counts whatever the setting';
   end loop;
 end $$;
 

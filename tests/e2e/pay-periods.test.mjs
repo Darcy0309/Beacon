@@ -110,6 +110,12 @@ try {
   check("this pay period is the schedule's, with its pay date", sub.includes("This pay period") && sub.includes("paid"), sub);
   const schedule = await sean.ev(`document.querySelector('[data-pay-schedule]')?.innerText ?? null`);
   check("the year's pay periods are there for the manager to see", Boolean(schedule) && /Office move/.test(schedule) && /Columbus Day/.test(schedule), schedule?.slice(0, 200));
+  // Sean, Dec 2026: the setting left on Weekly, the schedule's period still shown, not the week.
+  sql(`update public.app_settings set value = value || '{"pay_period":"weekly"}' where key = 'time_tracking'`);
+  await sean.go("/reports/pay", 4000);
+  const weeklySub = await sean.ev(`document.querySelector('header')?.innerText ?? ''`);
+  check("…with the setting on Weekly too: the schedule's period, with its pay date", weeklySub.includes("This pay period") && weeklySub.includes("paid") && weeklySub === sub, weeklySub);
+  check("…and the schedule still shown", Boolean(await sean.ev(`!!document.querySelector('[data-pay-schedule]')`)));
   await sean.click(`[data-pay-period="${SECOND.from}:${SECOND.to}"] a`);
   check("a period opens its pay", Boolean(await until(async () => (await sean.ev(`document.querySelector('header')?.innerText ?? ''`)).includes("Pay period ·"))),
     await sean.ev(`document.querySelector('header')?.innerText ?? ''`));

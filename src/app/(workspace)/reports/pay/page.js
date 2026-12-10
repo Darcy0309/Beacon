@@ -278,7 +278,7 @@ export default async function PayReport({ searchParams }) {
         ) : null}
 
         {/* The year's pay periods, when the business plans its own: for every manager to see. */}
-        {rules.time.pay_period === "custom" && rules.time.schedule.length ? <PaySchedule periods={rules.time.schedule} today={today} /> : null}
+        {rules.time.schedule.length ? <PaySchedule periods={rules.time.schedule} today={today} /> : null}
       </div>
     </>
   );

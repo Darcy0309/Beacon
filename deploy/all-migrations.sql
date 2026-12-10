@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-09: 224 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 225 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -33578,6 +33578,43 @@ begin
     end if;
     execute replace(def, anchor, E'    -- No note on the name (Dec 2026): the internal notes are the callers'', not a log of result changes.\n');
     raise notice 'result change: no more notes on the names changed';
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270428100000_pay_schedule_wins.sql
+-- ==============================================================================================================
+
+-- The Pay Periods list wins for the days it covers (Sean, Dec 2026: "I have the current pay period set for 11/30 -
+-- 12/11 … When a manager got to their Pay & Hours, it's showing Dec 7 - Dec 13 as the pay period"). The schedule only
+-- counted with Settings' Pay period on "Custom schedule"; on Weekly, the week was shown though a period was set for
+-- the day. Now a day in a scheduled period is in that period, whatever the setting; days the list doesn't cover
+-- follow the setting, as before. The app does the same (lib/pay.js payPeriod()).
+--
+-- Changed where it says so, in pay_period_of() as it is now. Safe to run more than once.
+
+do $$
+declare
+  def text;
+  anchor text := E'  if v_kind = ''custom'' then\n';
+begin
+  for def in select pg_get_functiondef(p.oid) from pg_proc p where p.proname = 'pay_period_of' and p.pronamespace = 'public'::regnamespace loop
+    if position('The schedule wins (Dec 2026)' in def) > 0 then
+      continue;
+    end if;
+    if position(anchor in def) = 0 then
+      raise warning 'pay schedule: pay_period_of is not as expected; left as it is';
+      continue;
+    end if;
+    execute replace(def, anchor,
+         E'  -- The schedule wins (Dec 2026): a day in a scheduled period is in it, whatever the setting.\n'
+      || E'  if v_kind <> ''custom'' and exists (select 1 from public.pay_periods p where p.starts_on <= v_day and v_day <= p.ends_on) then\n'
+      || E'    v_kind := ''custom'';\n'
+      || E'  end if;\n'
+      || anchor);
+    raise notice 'pay schedule: a scheduled period counts whatever the setting';
   end loop;
 end $$;
 
