@@ -176,9 +176,9 @@ export const APPOINTMENT_TIMES = [
   "12:00 PM", "12:30 PM", "1:00 PM", "1:30 PM", "2:00 PM", "2:30 PM", "3:00 PM", "3:30 PM",
   "4:00 PM", "4:30 PM", "5:00 PM", "5:30 PM",
 ];
-/** Call-back reminder times, every quarter hour from 7:00 AM to 8:45 PM. */
-export const REMINDER_TIMES = Array.from({ length: 56 }, (_, i) => {
-  const minutes = 7 * 60 + i * 15;
+/** Call-back reminder times, every quarter hour from 5:00 AM (Jen, Dec 2026: West Coast call-backs at 5 and 6) to 8:45 PM. */
+export const REMINDER_TIMES = Array.from({ length: 64 }, (_, i) => {
+  const minutes = 5 * 60 + i * 15;
   const h = Math.floor(minutes / 60);
   return `${((h + 11) % 12) + 1}:${String(minutes % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 });
