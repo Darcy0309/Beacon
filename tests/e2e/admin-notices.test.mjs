@@ -34,6 +34,8 @@ const appts = (...leads) => sql(`insert into public.appointments (lead_id, proje
 const got = (who, like) => Number(sql(`select count(*) from public.notifications where user_id = ${who} and title like ${lit(like)}`));
 const admins = `array(select id from public.users where role = 'admin')`;
 
+let CLIENT = 0;
+let AGENT = 0;
 const browser = await launchBrowser();
 try {
   section("Set on their own clients' to begin with");
@@ -66,6 +68,26 @@ try {
   check("an appointment set on a project they're on: not to its manager, nor the lead's rep", got(MGR, `Appointment set: ${TAG} Managers Lead`) === 0);
   check("…several at once: not either", got(MGR, `% appointments set for ${TAG}%`) === 0);
   check("…still to the Sales Rep's administrator", got(REP, `%${TAG} Managers Lead%`) === 1);
+
+  section("An import tells no client or agent");
+  // Sean (Dec 2026): a reload's appointments and share-out are not news to the client or the agents.
+  const person = (who, role) => Number(sql(`insert into public.users (first_name, last_name, email, role, status, company_id)
+    values (${lit(TAG)}, ${lit(who)}, ${lit(`${tag}.${who.toLowerCase()}@beacon.test`)}, ${lit(role)}, 'active', ${role === "client" ? MINE : "null"}) returning id`));
+  CLIENT = person("Client", "client");
+  AGENT = person("Agent", "agent");
+  const asImport = (statement) => sql(`begin; select set_config('request.headers', '{"x-lighthouse-import":"1"}', true); ${statement}; commit;`);
+  const imported = [lead(P_MINE, "Imported A"), lead(P_MINE, "Imported B")];
+  const repBefore = got(REP, `% appointments set for ${TAG} Theirs`);
+  asImport(`insert into public.appointments (lead_id, project_id, appt_date, appt_time)
+    select l.id, l.project_id, current_date + 3, '10:00 AM' from public.leads l where l.id in (${imported.join(",")})`);
+  check("an import's appointments: not to the client", got(CLIENT, `% appointments set for ${TAG}%`) === 0);
+  check("…still to the Sales Rep's administrator", got(REP, `% appointments set for ${TAG} Theirs`) === repBefore + 1);
+  asImport(`update public.leads set assigned_user_id = ${AGENT} where id in (${imported.join(",")})`);
+  check("an import's share-out: not to the agent", got(AGENT, "%assigned to you%") === 0);
+  appts(lead(P_MINE, "Set In App"));
+  check("an appointment set in the app: to the client", got(CLIENT, `Appointment set: ${TAG} Set In App`) === 1);
+  sql(`update public.leads set assigned_user_id = ${AGENT} where id = ${lead(P_MINE, "Assigned In App")}`);
+  check("a lead assigned in the app: to the agent", got(AGENT, "%assigned to you%") === 1);
 
   section("Imports, leads waiting");
   sql(`insert into public.import_batches (file_name, source, project_id, row_count, imported_count, error_count, status)
@@ -115,7 +137,7 @@ try {
 } finally {
   browser.close();
   const like = lit(`${TAG}%`);
-  sql(`delete from public.notifications where user_id in (${REP}, ${ALL}) or title like ${lit(`%${TAG}%`)}`);
+  sql(`delete from public.notifications where user_id in (${REP}, ${ALL}, ${CLIENT}, ${AGENT}) or title like ${lit(`%${TAG}%`)}`);
   sql(`delete from public.client_watchers where user_id in (${REP}, ${ALL})`);
   sql(`delete from public.import_batches where file_name like ${like}`);
   sql(`delete from public.appointments where lead_id in (select id from public.leads where company_name like ${like})`);
@@ -123,7 +145,8 @@ try {
   sql(`delete from public.projects where id in (${P_MINE}, ${P_OTHER})`);
   sql(`delete from public.companies where id in (${MINE}, ${OTHER})`);
   sql(`delete from public.activity_log where entity = 'user' and entity_id::text in ('${REP}', '${ALL}')`);
-  sql(`delete from public.users where id in (${REP}, ${ALL})`);
+  sql(`delete from public.activity_log where entity = 'user' and entity_id::text in ('${CLIENT}', '${AGENT}')`);
+  sql(`delete from public.users where id in (${REP}, ${ALL}, ${CLIENT}, ${AGENT})`);
 }
 
 finish("administrator notifications");

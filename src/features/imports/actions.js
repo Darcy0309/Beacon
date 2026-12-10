@@ -16,6 +16,8 @@ import { POLICY_LINES, carrierMatcher } from "@/lib/coverage";
 import { fillPlaces } from "@/lib/server/zip-places";
 import { todayIn, upcomingXdate } from "@/lib/dates";
 
+// An import's own requests: its appointments and share-out tell staff, not the client or the agents.
+const IMPORT_HEADER = "x-lighthouse-import";
 // A DB Dev result that makes a name a lead or an appointment (it goes on to the appointment project).
 const LEAD_EFFECTS = new Set(["promote", "appointment", "confirm", "not_confirmed", "reschedule", "appointment_invalid"]);
 
@@ -412,7 +414,8 @@ export async function importLeadsCsv(prevState, formData) {
    */
   const insertRows = async (table, list, select, onFail = null) => {
     if (!list.length) return [];
-    const query = supabase.from(table).insert(list);
+    // Marked as the import's (Sean, Dec 2026): what it puts in tells no client or agent.
+    const query = supabase.from(table).insert(list).setHeader(IMPORT_HEADER, "1");
     const { data, error: insertError } = select ? await query.select(select) : await query;
     if (!insertError) return select ? list.map((_, k) => data?.[k] ?? null) : list.map(() => true);
     if (list.length === 1) {
@@ -636,7 +639,7 @@ export async function importLeadsCsv(prevState, formData) {
   // project on its own, so both at once), and record the batch meanwhile.
   const [splits, { data: batchRow, error: batchError }] = await Promise.all([
     Promise.all([...new Set([projectId, project.appt_project_id, toDbDev ? feeder?.id : null].filter(Boolean))].map(async (id) => {
-      const { data: split, error: splitError } = await supabase.rpc("distribute_project_names", { p_project_id: id });
+      const { data: split, error: splitError } = await supabase.rpc("distribute_project_names", { p_project_id: id }).setHeader(IMPORT_HEADER, "1");
       if (splitError) console.error("[import] distribution failed:", splitError.message);
       return { id, reps: splitError ? 0 : split?.reps ?? 0 };
     })),

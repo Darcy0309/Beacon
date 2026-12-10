@@ -25,11 +25,11 @@ const ALERT_TONE = {
 // What each rule does, as the database sends it (notify_users() and the
 // triggers that call it). Every rule that runs sends in-app notifications.
 const DESC = {
-  appt_created: "When appointments are set: administrators, the project's account manager and the lead's rep. The client hears once QA has passed it.",
+  appt_created: "When appointments are set: administrators and the client's Sales Rep. The client hears once QA has passed it, but not of an import's.",
   appt_confirmed: "When an appointment is confirmed: the client's portal users.",
   appt_qa: "When an appointment fails QA: the rep who set it, with the QA note.",
   hot_lead: "When a hot lead is assigned: the rep it went to. Bulk assignments arrive as one summary.",
-  lead_assigned: "When leads are assigned: the rep they went to. Bulk assignments arrive as one summary.",
+  lead_assigned: "When leads are assigned: the rep they went to. Bulk assignments arrive as one summary; an import's share-out sends none.",
   lead_invalid: "When a lead is marked invalid: the developer who sourced it, as it is charged back.",
   import_done: "When a lead import finishes: administrators, with the row counts.",
   feedback_new: "When a client submits feedback: administrators.",

@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 71 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 72 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5964,3 +5964,52 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270430100000_import_notices_staff_only.sql
+-- ==============================================================================================================
+
+-- An import or reload tells no client or agent (Sean, Dec 2026: "the only notifications they should get are for
+-- new appointments, confirms, cancellations, resets…they don't need to get the reload or import summaries").
+--
+-- A list's appointments go in as rows of the import, and its names are then shared out: the client heard
+-- "N appointments set for X" and each agent "N leads assigned to you". The import now marks its requests
+-- (x-lighthouse-import), and while it does:
+--   tg_notify_appointments    the administrators and the client's Sales Rep/watchers, not the client's users
+--   tg_notify_leads_assigned  nobody (the share-out of an import's names)
+-- Appointments set, confirmed, cancelled or reset in the app tell them as before.
+--
+-- Safe to run again.
+
+create or replace function public.is_import_request()
+returns boolean
+language sql stable set search_path = public as $$
+  select coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-lighthouse-import', '') = '1'
+$$;
+
+grant execute on function public.is_import_request() to authenticated, service_role;
+
+do $$
+declare
+  def text;
+begin
+  select pg_get_functiondef('public.tg_notify_appointments'::regproc) into def;
+  if position('public.is_import_request()' in def) = 0 then
+    if position('where r.client_may_know and u.role = ''client''' in def) = 0 then
+      raise warning 'import notices: tg_notify_appointments() not as expected; an import still tells the client';
+    else
+      execute replace(def, 'where r.client_may_know and u.role = ''client''',
+        'where r.client_may_know and not public.is_import_request() and u.role = ''client''');
+    end if;
+  end if;
+
+  select pg_get_functiondef('public.tg_notify_leads_assigned'::regproc) into def;
+  if position('public.is_import_request()' in def) = 0 then
+    if position('if current_setting(''lighthouse.quiet_assign'', true) = ''on'' then' in def) = 0 then
+      raise warning 'import notices: tg_notify_leads_assigned() not as expected; an import''s share-out still tells the agents';
+    else
+      execute replace(def, 'if current_setting(''lighthouse.quiet_assign'', true) = ''on'' then',
+        'if current_setting(''lighthouse.quiet_assign'', true) = ''on'' or public.is_import_request() then');
+    end if;
+  end if;
+end $$;
