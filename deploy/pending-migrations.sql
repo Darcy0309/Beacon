@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 70 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 71 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5921,6 +5921,46 @@ begin
       || anchor);
     raise notice 'pay schedule: a scheduled period counts whatever the setting';
   end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270429100000_appt_notices_not_managers.sql
+-- ==============================================================================================================
+
+-- "Appointment set" notices not to every manager on the project (Sean, Dec 2026: "She's getting notifications popping
+-- up every time David sets an appt on projects she's assigned to … Same for the project update emails like the ones
+-- for BTC that came up when I reloaded the project today. I think only the admin/sales rep for the given project
+-- should get stuff like this so it doesn't inundate a managers notification box").
+--
+-- tg_notify_appointments() told the administrators, the client, the account managers assigned to the project and
+-- the leads' reps. Now the administrators (each set to their own clients' sees only theirs, as before), the client
+-- and the client's watchers (Sales Rep): no longer the project's managers or the leads' reps. A manager still hears
+-- of an appointment handed to them to follow up, as before.
+--
+-- Changed where it says so, in tg_notify_appointments() as it is now. Safe to run more than once.
+
+do $$
+declare
+  def text;
+  a_mgr  text := E'      union\n      select pa.ae_user_id from public.project_assignments pa\n       where pa.project_id = any(r.project_ids) and pa.ae_user_id is not null\n';
+  a_reps text := E'      union\n      select unnest(r.reps)\n';
+begin
+  select pg_get_functiondef('public.tg_notify_appointments'::regproc) into def;
+  if position('Not the project''s managers (Dec 2026)' in def) > 0 then
+    return;
+  end if;
+  if position(a_mgr in def) = 0 or position(a_reps in def) = 0 then
+    raise warning 'appointment notices: tg_notify_appointments() is not as expected; left as it is';
+    return;
+  end if;
+  def := replace(def, a_mgr, '');
+  def := replace(def, a_reps, '');
+  def := replace(def, E'    v_to := array(\n',
+    E'    -- Not the project''s managers (Dec 2026): the administrators, the client and (below) its watchers.\n    v_to := array(\n');
+  execute def;
+  raise notice 'appointment notices: no longer to the project''s managers and the leads'' reps';
 end $$;
 
 notify pgrst, 'reload schema';

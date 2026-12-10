@@ -54,6 +54,19 @@ try {
   check("…for another client: not", got(REP, `% appointments set for ${TAG} Someone Else's`) === 0);
   check("…set to all: both", got(ALL, `% appointments set for ${TAG}%`) === 2);
 
+  // Sean, Dec 2026: "She's getting notifications popping up every time David sets an appt on projects she's assigned
+  // to… only the admin/sales rep for the given project should get stuff like this".
+  section("Not the project's managers");
+  const MGR = Number(sql("select id from public.users where email = 'sean@beacon.test'"));
+  sql(`insert into public.project_assignments (project_id, ae_user_id) values (${P_MINE}, ${MGR})`);
+  const mgrLead = lead(P_MINE, "Managers Lead");
+  sql(`update public.leads set assigned_user_id = ${MGR} where id = ${mgrLead}`);
+  appts(mgrLead);
+  appts(lead(P_MINE, "Managers Many A"), lead(P_MINE, "Managers Many B"));
+  check("an appointment set on a project they're on: not to its manager, nor the lead's rep", got(MGR, `Appointment set: ${TAG} Managers Lead`) === 0);
+  check("…several at once: not either", got(MGR, `% appointments set for ${TAG}%`) === 0);
+  check("…still to the Sales Rep's administrator", got(REP, `%${TAG} Managers Lead%`) === 1);
+
   section("Imports, leads waiting");
   sql(`insert into public.import_batches (file_name, source, project_id, row_count, imported_count, error_count, status)
     values (${lit(`${TAG} theirs.csv`)}, 'csv', ${P_MINE}, 1, 1, 0, 'completed'), (${lit(`${TAG} other.csv`)}, 'csv', ${P_OTHER}, 1, 1, 0, 'completed')`);
