@@ -724,21 +724,24 @@ export function PhoneProvider({ children, tracked = false }) {
             <div ref={panelRef} role="group" aria-label="Phone, minimized" data-phone-mini
               onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}
               title={small ? undefined : "Drag to move it"}
-              className={cn("flex items-center gap-2 rounded-full border border-[var(--panel-border)] bg-card py-1.5 pl-3 pr-1.5 shadow-lg",
+              // Easy to spot over the page (Sean, Dec 2026: "mixed in with everything else on my screen"): solid, bold, with a
+              // thick light ring and a glow; green while a call is on.
+              className={cn("flex items-center gap-2 rounded-full py-2 pl-3.5 pr-2 text-white ring-[3px] ring-white/80 dark:ring-white/40",
+                active ? "bg-emerald-600 shadow-[0_6px_24px_-4px_rgb(16_185_129/0.7)]" : "bg-primary shadow-[0_6px_24px_-4px_var(--primary)]",
                 !small && "touch-none [&_button]:cursor-pointer", !small && (dragging ? "cursor-grabbing select-none" : "cursor-grab"))}>
-              <Phone className={cn("size-4 shrink-0", active ? "text-emerald-500" : "text-muted-foreground")} aria-hidden />
-              <span className="min-w-0 max-w-[16rem] truncate text-xs">
+              <Phone className={cn("size-4 shrink-0", active && "animate-pulse")} aria-hidden />
+              <span className="min-w-0 max-w-[16rem] truncate text-sm">
                 <span className="font-semibold">{active ? (ringingOut ? "Calling…" : callClock(now - call.answeredAt)) : "Phone"}</span>
-                {active && who?.co ? <span className="text-muted-foreground"> · {who.co}</span> : !active ? <span className="text-muted-foreground"> · Ready</span> : null}
+                {active && who?.co ? <span className="opacity-85"> · {who.co}</span> : !active ? <span className="opacity-85"> · Ready</span> : null}
               </span>
               {active && (line.can.hangUp || call?.test) ? (
                 <button type="button" onClick={endCall} aria-label="End the call" title="End the call" data-phone-mini-end
-                  className="flex size-7 items-center justify-center rounded-full bg-rose-500 text-white transition-transform hover:scale-105 active:scale-95">
+                  className="flex size-7 items-center justify-center rounded-full bg-rose-500 text-white ring-2 ring-white/70 transition-transform hover:scale-105 active:scale-95">
                   <PhoneOff className="size-3.5" />
                 </button>
               ) : null}
               <button type="button" onClick={() => setMini(false)} aria-label="Open the phone" title="Open the phone" data-phone-restore
-                className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                className="rounded-full bg-white/20 p-1.5 text-white transition-colors hover:bg-white/35">
                 <ChevronUp className="size-4" />
               </button>
             </div>
