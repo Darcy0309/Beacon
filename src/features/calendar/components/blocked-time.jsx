@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Ban } from "lucide-react";
+import { Ban, Pencil } from "lucide-react";
+import Link from "@/components/shared/intent-link";
 import { Button } from "@/components/ui/button";
 import { blockDays, blockHours } from "@/lib/project-calendar";
 import { cn } from "@/lib/utils";
@@ -37,8 +38,13 @@ export default function BlockedTime({ projectId = null, blocks: every, today, ch
           style={{ borderColor: "color-mix(in srgb, var(--neon-amber) 45%, transparent)", background: "color-mix(in srgb, var(--neon-amber) 8%, transparent)" }}>
           <Ban className="size-3 shrink-0" style={{ color: "var(--neon-amber)" }} />
           <span className="truncate">{blockDays(b)} · {blockHours(b)}{b.note ? ` · ${b.note}` : ""}{b.project ? ` · ${b.project}` : ""}</span>
-          {/* The client's days to avoid change with their Project Info, not here. */}
-          <RemoveBlock block={b} size="size-3" className="rounded-full" />
+          {/* The client's days to avoid change with their Project Info, not here: a way there (Sean, Dec 2026: no × on it). */}
+          {b.weekly ? (
+            <Link href={`/projects/${String(b.id).slice(1)}#project-info`} title="Days to avoid: change them in Project Info" aria-label="Change the days to avoid in Project Info"
+              className="shrink-0 rounded-full text-muted-foreground transition-colors hover:text-foreground" data-block-avoid-days>
+              <Pencil className="size-3" />
+            </Link>
+          ) : <RemoveBlock block={b} size="size-3" className="rounded-full" />}
         </span>
       ))}
       {blocks.length > 4 ? (

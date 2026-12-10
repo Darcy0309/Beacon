@@ -113,6 +113,13 @@ try {
   check("…taken off", Boolean(await gone(many[4])));
   sql(`delete from public.calendar_blocks where project_id = ${APPT}`);
 
+  section("Days to avoid, from Project Info (Sean, Dec 2026: no × on it)");
+  sql(`insert into public.project_profiles (project_id, avoid_days) values (${APPT}, '{4}')`);
+  await client.go(`/calendar?project=${APPT}&view=month&d=${TODAY}`, 5000);
+  await until(() => client.ev("!!document.querySelector('[data-blocked-time] [data-block-avoid-days]')"));
+  check("its pill goes to Project Info to change it", (await client.ev("document.querySelector('[data-blocked-time] [data-block-avoid-days]')?.getAttribute('href') ?? ''")) === `/projects/${APPT}#project-info`);
+  sql(`delete from public.project_profiles where project_id = ${APPT}`);
+
   section("A project's calendar, on a lead sheet");
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1400, height: 1000 });
   await admin.go(`/leads/${LEAD}`, 6000);
@@ -124,6 +131,7 @@ try {
 } finally {
   browser.close();
   sql(`delete from public.calendar_blocks where project_id = ${APPT}`);
+  sql(`delete from public.project_profiles where project_id = ${APPT}`);
   sql(`delete from public.leads where project_id = ${APPT}`);
   sql(`delete from public.projects where id = ${APPT}`);
 }
