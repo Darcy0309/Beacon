@@ -328,7 +328,8 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
             const divider = day && day !== lastDay ? day : null;
             lastDay = day;
             // A reply's title is only "Re: …"; show a subject on the messages that started something.
-            const subject = !m.reply_to && m.title ? m.title : null;
+            // A chat's first message is titled with its own words (Dec 2026: "hi" showed twice): no subject then.
+            const subject = !m.reply_to && m.title && !String(m.body ?? "").startsWith(m.title.replace(/…$/, "")) ? m.title : null;
             const att = m.attachment?.kind ? m.attachment : null;
             const text = att && m.body === standIn(att) ? "" : m.body || (subject || att ? "" : m.title);
             const big = !att && !subject && onlyEmoji(text);

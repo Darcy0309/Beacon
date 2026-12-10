@@ -77,6 +77,9 @@ try {
   check("…and shows in the conversation", Boolean(await until(() => sean.ev(`document.querySelector('[data-chat-window] [role=log]')?.innerText.includes('First one from the chat window')`))));
   check("…and back to its size once sent", (await box()).h <= empty.h + 2);
   check("…with one tick for sent", Boolean(await until(() => sean.ev(`!!document.querySelector('[data-chat-window] [data-message-status="sent"] svg')`))));
+  // Dec 2026: a first message showed its words twice (its title, the same words, shown as a subject over them).
+  const shown = await sean.ev(`document.querySelector('[data-chat-window] [role=log]')?.innerText.split('First one from the chat window').length - 1`);
+  check("…its words shown once, not twice", shown === 1, String(shown));
 
   section("The other side");
   const agent = await (await browser.newContext({ as: "agent@beacon.test" })).newPage({ width: 1440, height: 900 });
