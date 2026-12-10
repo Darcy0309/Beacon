@@ -49,6 +49,20 @@ try {
   const text = await until(() => sean.ev(`(() => { const d = document.querySelector('[data-project-info-glance-dialog]'); return d && d.querySelector('[data-project-info]') ? d.innerText : null; })()`), { timeout: 8000 });
   check("…opens it: the fewest employees, the days to avoid (the appointment project's, shared)", /Minimum employees\s*5/.test(text ?? "") && /Mondays/.test(text ?? ""), (text ?? "").slice(0, 300));
 
+  section("By Sales Rep");
+  // Sean (Dec 2026): a manager "work[s] between the accounts they have assigned for Mike and I".
+  sql(`update public.companies set sales_rep_id = (select id from public.users where email = 'admin@beacon.test') where id = ${company}`);
+  await sean.go("/work", 4000);
+  const REP = sql("select first_name || ' ' || last_name from public.users where email = 'admin@beacon.test'");
+  const reps = await until(() => sean.ev(`(() => { const g = document.querySelector('[aria-label="Filter by Sales rep"]'); return g ? g.innerText : null; })()`));
+  check("a Sales rep filter, naming the client's", (reps ?? "").includes(REP), reps);
+  await sean.click('[aria-label="Filter by Sales rep"] button', REP);
+  const shown = () => sean.ev(`[...document.querySelectorAll('table tbody tr')].map((r) => r.innerText).join("\\n")`);
+  check("…picked: their accounts' projects", Boolean(await until(async () => (await shown()).includes(`${TAG} Appts`) && (await shown()).includes(`${TAG} Maricopa DBDev`))));
+  const others = await sean.ev(`[...document.querySelectorAll('table tbody tr')].filter((r) => r.querySelector('a[href^="/work/"]')).length`);
+  check("…and only theirs", others === Number(sql(`select count(distinct p.id) from public.project_assignments a join public.projects p on p.id = a.project_id
+    join public.companies c on c.id = p.company_id where a.ae_user_id = ${SEAN} and p.deleted_at is null and c.sales_rep_id = (select id from public.users where email = 'admin@beacon.test')`)), others);
+
   section("Moved, then confirmed");
   sql(`update public.appointments set appt_date = appt_date + 2 where id = ${APPT_ID}`);
   check("moved: the reminder moves with it", reminder() === sql(`select ('${DAY}'::date + 1)::text || ' 09:00'`), reminder());

@@ -101,13 +101,15 @@ export default async function WorkPage() {
               { key: "timezone", label: "Time zone" },
               { key: "type", label: "Type" },
               { key: "worked", label: "Last worked" },
+              // Whose accounts (Sean, Dec 2026): the client's Sales Rep.
+              { key: "rep", label: "Sales rep" },
             ]}
             placeholder="Search projects or clients…"
             empty={admin ? "You aren't assigned to any projects. Every project is under Projects." : "You are not assigned to any projects yet. An administrator assigns them."}
             rows={ordered.map((p) => ({
               id: p.id,
               search: `${p.name} ${p.client}`,
-              facets: { state: p.state, timezone: p.timezone, type: p.typeLabel, worked: p.worked },
+              facets: { state: p.state, timezone: p.timezone, type: p.typeLabel, worked: p.worked, rep: p.salesRep },
               node: (
                 <TableRow>
                   <TableCell>

@@ -11,6 +11,7 @@ import { shortDate, timeAgo } from "@/lib/format";
 import { getBusinessTimeZone } from "@/lib/server/business-day";
 import { getCurrentUser } from "@/lib/server/session";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { RENEWAL_LINES, cleanCriteria } from "@/lib/call-list-filter";
 
 const TYPE_LABEL = { DBDV: "Database development", APPT: "Appointment setting" };
@@ -42,7 +43,25 @@ function toWorkProject(p, tz) {
     lastWorkedAt: p.last_worked,
     lastWorked: p.last_worked ? timeAgo(p.last_worked) : "Never",
     worked: workedBucket(p.last_worked, tz),
+    salesRep: "No Sales Rep",
   };
+}
+
+/**
+ * Each client's Sales Rep, by company id (Sean, Dec 2026: managers "work between the accounts they have assigned
+ * for Mike and I"). Only for the clients already on the caller's list, so read with the server's role: an agent
+ * may not see the administrators' names.
+ */
+async function salesRepsOf(companyIds) {
+  const ids = [...new Set(companyIds.filter(Boolean))];
+  if (!ids.length) return new Map();
+  const { data, error } = await createAdminClient().from("companies")
+    .select("id, rep:users!companies_sales_rep_id_fkey(first_name, last_name)").in("id", ids);
+  if (error) {
+    console.error("[work] sales reps:", error.message);
+    return new Map();
+  }
+  return new Map((data ?? []).filter((c) => c.rep).map((c) => [c.id, [c.rep.first_name, c.rep.last_name].filter(Boolean).join(" ") || "No Sales Rep"]));
 }
 
 /** My Projects: what the signed-in person is assigned to (everything, for an administrator). Cached per request. */
@@ -50,7 +69,8 @@ export const getWorkProjects = cache(async function getWorkProjects() {
   const supabase = await createClient();
   const [{ data, error }, tz] = await Promise.all([supabase.rpc("work_projects"), getBusinessTimeZone()]);
   if (error) throw error;
-  return (data ?? []).map((p) => toWorkProject(p, tz));
+  const reps = await salesRepsOf((data ?? []).map((p) => p.company_id));
+  return (data ?? []).map((p) => ({ ...toWorkProject(p, tz), salesRep: reps.get(p.company_id) ?? "No Sales Rep" }));
 });
 
 /**
