@@ -223,7 +223,7 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
                   </p>
                 ) : (
                   <Field label="Lead manager who developed it" required className="col-span-2" error={fe("lead_manager")}
-                    hint="Their lead pay for it moves to you. Check the notes for their name or initials.">
+                    hint="Their lead pay for it moves to you. Check the notes for their name or initials. Nobody: you're paid the project's lead rate (Dec 2026).">
                     <Select name="lead_manager" required defaultValue={dv("lead_manager", "")} aria-invalid={invalid("lead_manager")} data-lead-manager>
                       <option value="" disabled>Choose…</option>
                       {correction.managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}

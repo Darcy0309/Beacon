@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 65 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 66 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5525,3 +5525,48 @@ alter table public.companies
 comment on column public.companies.call_summaries is 'Its people see a call''s AI summary on a lead''s Conversation.';
 comment on column public.companies.call_transcripts is 'Its people read a call''s transcript on a lead''s Conversation.';
 comment on column public.companies.call_recordings is 'Its people play a call''s recording on a lead''s Conversation.';
+
+-- ==============================================================================================================
+-- 20270424100000_correction_pay_nobody.sql
+-- ==============================================================================================================
+
+-- Lead-Corrected pay when nobody developed the lead (Sean, Dec 2026: "add that function so appt managers will get the
+-- assigned lead pay for that project on corrections"). A lead with no developer on record, corrected with "Nobody:
+-- not a lead we developed", paid its corrector nothing (there was no one's lead pay to move). Now the corrector is
+-- paid the project's lead rate, taken from nobody; once a lead, as before.
+--
+-- Changed where it says so, in record_call_result() as it is now. Safe to run more than once.
+
+do $$
+declare
+  def text;
+  anchor text := E'    if v_dev is not null and v_dev <> v_me and not exists (';
+begin
+  for def in select pg_get_functiondef(p.oid) from pg_proc p where p.proname = 'record_call_result' and p.pronamespace = 'public'::regnamespace loop
+    if position('Nobody developed it (Dec 2026)' in def) > 0 then
+      continue;
+    end if;
+    if position(anchor in def) = 0 then
+      raise warning 'correction pay: record_call_result is not as expected; left as it is';
+      continue;
+    end if;
+    execute replace(def, anchor,
+         E'    -- Nobody developed it (Dec 2026): its corrector is paid the project''s lead rate, taken from nobody; once a lead.\n'
+      || E'    if v_dev is null and not exists (\n'
+      || E'         select 1 from public.pay_events pe\n'
+      || E'          where pe.lead_id = l.id and pe.kind = ''corrected'' and not pe.is_chargeback\n'
+      || E'            and not exists (select 1 from public.pay_events x where x.reverses_id = pe.id)) then\n'
+      || E'      select pr.lead_rate into v_amt from public.projects pr where pr.id = coalesce(l.source_project_id, l.project_id);\n'
+      || E'      v_amt := coalesce(v_amt, 0);\n'
+      || E'      if v_amt > 0 then\n'
+      || E'        insert into public.pay_events (user_id, project_id, lead_id, call_record_id, kind, amount, note, created_by)\n'
+      || E'        values (v_me, p.id, l.id, v_call, ''corrected'', v_amt, ''Lead corrected, not one we developed'', v_me);\n'
+      || E'        v_pay := v_pay || jsonb_build_array(jsonb_build_object(''user_id'', v_me, ''kind'', ''corrected'', ''amount'', v_amt));\n'
+      || E'      end if;\n'
+      || E'    end if;\n'
+      || anchor);
+    raise notice 'correction pay: a lead nobody developed now pays its corrector the lead rate';
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';

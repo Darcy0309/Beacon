@@ -119,7 +119,14 @@ try {
       named.error?.message ?? JSON.stringify(ev2));
     const notOurs = newLead(APPT, MIKE);
     const nobody = await mike.sb.rpc("record_call_result", { p_lead_id: notOurs, p_result_id: RESULT["APPT:Lead-Corrected"], p_corrected_xdate: "2027-10-01", p_lead_manager: 0 });
-    check("a lead we didn't develop (nobody): corrected, no pay moves", !nobody.error && events(notOurs).length === 0, nobody.error?.message ?? JSON.stringify(events(notOurs)));
+    // Sean (Dec 2026): the corrector is paid the project's lead rate anyway, taken from nobody.
+    const ev3 = events(notOurs);
+    check("a lead we didn't develop (nobody): the corrector paid the project's lead rate, charged to nobody",
+      !nobody.error && ev3.length === 1 && ev3[0].user_id === MIKE && ev3[0].kind === "corrected" && ev3[0].amount === 12,
+      nobody.error?.message ?? JSON.stringify(ev3));
+    check("…its developer still none", sql(`select coalesce(dbdv_user_id::text, 'none') from public.leads where id = ${notOurs}`) === "none");
+    await mike.sb.rpc("record_call_result", { p_lead_id: notOurs, p_result_id: RESULT["APPT:Lead-Corrected"], p_corrected_xdate: "2027-11-01", p_lead_manager: 0 });
+    check("…corrected again: paid once", events(notOurs).length === 1, JSON.stringify(events(notOurs)));
   }
 
   section("Special Pay requests");
