@@ -3,6 +3,8 @@ import { getCurrentUser } from "@/lib/server/session";
 import { canCall, twilioConfig } from "@/lib/server/twilio";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseRange } from "@/lib/http-range";
+import { createClient } from "@/lib/supabase/server";
+import { clientCallFeatures, clientSeesAppointment } from "@/features/texts/conversation";
 
 export const dynamic = "force-dynamic";
 
@@ -11,14 +13,18 @@ export const dynamic = "force-dynamic";
  * linked from its notification), played here for an administrator, or for the
  * person who recorded the call (phone_recordings): Twilio asks for the
  * account's own login to fetch one, which never leaves the server. A voicemail plays for the people of the
- * box it was left in (phone_voicemail_access).
+ * box it was left in (phone_voicemail_access). A client's people (Sean, Dec 2026): a call on a lead of theirs, when
+ * their client has recordings.
  */
 export async function GET(request, { params }) {
   const me = await getCurrentUser();
-  if (!canCall(me)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const { sid } = await params;
   if (!/^RE[0-9a-f]{32}$/i.test(sid)) return NextResponse.json({ error: "No such recording" }, { status: 404 });
-  if (me.role !== "admin") {
+  if (me?.role === "client") {
+    if (me.status !== "active" || !(await clientMayPlay(me, sid))) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  } else if (!canCall(me)) {
+    return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  } else if (me.role !== "admin") {
     const admin = createAdminClient();
     const [{ data }, { data: left }] = admin
       ? await Promise.all([
@@ -69,4 +75,20 @@ export async function GET(request, { params }) {
     });
   }
   return new NextResponse(whole, { headers: { ...base, "content-length": String(whole.length) } });
+}
+
+/** A client's person may play a recorded call: their client has recordings, and the call is on a lead they're shown. */
+async function clientMayPlay(me, sid) {
+  const admin = createAdminClient();
+  if (!admin) return false;
+  if (!(await clientCallFeatures(admin, me.company_id)).recordings) return false;
+  const { data: rec } = await admin.from("phone_recordings").select("call_sid").eq("recording_sid", sid).maybeSingle();
+  if (!rec?.call_sid) return false;
+  // The call it was made on, or the call in it was taken on (the leg's own sid, or its parent's).
+  const { data: legs } = await admin.from("phone_calls").select("lead_id").or(`call_sid.eq.${rec.call_sid},parent_sid.eq.${rec.call_sid}`).not("lead_id", "is", null).limit(5);
+  const leads = [...new Set((legs ?? []).map((l) => l.lead_id))];
+  if (!leads.length) return false;
+  const supabase = await createClient();
+  for (const leadId of leads) if (await clientSeesAppointment(supabase, leadId)) return true;
+  return false;
 }

@@ -51,6 +51,8 @@ export default async function ClientsPage({ searchParams }) {
   const [all, groups, zones, reps, me, campaignTypes] = await Promise.all([getClients(), getAgencyGroups(), getTimeZones(), getSalesReps(), getCurrentUser(), getCampaignTypes()]);
   const mine = asked ? null : all.find((c) => me?.id && c.salesRepId === me.id);
   const rep = asked === "all" ? "" : asked || (mine?.salesRep ?? "");
+  // The call features' boxes on New client (Dec 2026): once the database has them (any client's row shows it).
+  const callFeatures = all.some((c) => c.raw && "call_summaries" in c.raw);
   const clients = rep ? all.filter((c) => (c.salesRep ?? "Not set") === rep) : all;
   const overview = await getClientsOverview(ranges, rep ? clients.map((c) => c.id) : undefined);
   const whose = rep ? (rep === "Not set" ? "clients with no Sales Rep" : `${rep}'s clients`) : "active clients";
@@ -95,7 +97,7 @@ export default async function ClientsPage({ searchParams }) {
         </div>
 
         <Card>
-          <SectionHeader wrap label="Client Accounts" icon={Building2} action={<ClientForm groups={groups} zones={zones} reps={reps} campaignTypes={campaignTypes} canSelect={me?.role === "admin"} today={today} />} />
+          <SectionHeader wrap label="Client Accounts" icon={Building2} action={<ClientForm groups={groups} zones={zones} reps={reps} campaignTypes={campaignTypes} callFeatures={callFeatures} canSelect={me?.role === "admin"} today={today} />} />
           <FilterTable
             columns={["Client", "Contact", "State", "Time zone", "Client since", "Signature Select", "Sales Rep", "Status"]}
             filters={[

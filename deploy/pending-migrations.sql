@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 64 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 65 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5502,3 +5502,26 @@ revoke execute on function public.tg_documents_notify() from public, anon, authe
 drop trigger if exists documents_notify on public.documents;
 create trigger documents_notify after insert on public.documents
   for each row execute function public.tg_documents_notify();
+
+-- ==============================================================================================================
+-- 20270423100000_client_call_features.sql
+-- ==============================================================================================================
+
+-- What a client's people see of the calls made on their leads (Sean, Dec 2026: "turn AI summary, transcripts,
+-- & recordings on/off individually" for each client, as part of what they pay for). Set on the client, for all
+-- of its projects and people. Every client there now has all three (a month's trial); a client added after starts
+-- with none, until they're ticked on its Edit.
+alter table public.companies
+  add column if not exists call_summaries boolean not null default true,
+  add column if not exists call_transcripts boolean not null default true,
+  add column if not exists call_recordings boolean not null default true;
+
+-- From now on, off to start with (the clients above keep theirs on).
+alter table public.companies
+  alter column call_summaries set default false,
+  alter column call_transcripts set default false,
+  alter column call_recordings set default false;
+
+comment on column public.companies.call_summaries is 'Its people see a call''s AI summary on a lead''s Conversation.';
+comment on column public.companies.call_transcripts is 'Its people read a call''s transcript on a lead''s Conversation.';
+comment on column public.companies.call_recordings is 'Its people play a call''s recording on a lead''s Conversation.';

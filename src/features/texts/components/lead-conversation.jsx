@@ -2,7 +2,7 @@
 
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlarmClock, AlertCircle, CircleDot, ClipboardCheck, MessageSquare, PhoneCall, PhoneIncoming, PhoneOutgoing, Send, Sparkles, X } from "lucide-react";
+import { AlarmClock, AlertCircle, ChevronDown, CircleDot, ClipboardCheck, MessageSquare, PhoneCall, PhoneIncoming, PhoneOutgoing, Send, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/field";
@@ -11,7 +11,7 @@ import { RecordingPlayer } from "@/features/notifications/components/call-record
 import { sendLeadText } from "@/features/texts/actions";
 import { formatDial } from "@/lib/phone";
 import { TEXT_LIMIT, TEXT_STATUS, textParts } from "@/lib/texts";
-import CallTranscript from "@/features/texts/components/call-transcript";
+import CallTranscript, { TranscriptLines } from "@/features/texts/components/call-transcript";
 import { conversationThread } from "@/lib/conversation-thread";
 import { cn } from "@/lib/utils";
 import { LEAD_TEXT_EVENT } from "@/features/texts/components/text-button";
@@ -239,23 +239,8 @@ function CallCard({ c, when, onChanged }) {
       </p>
       {c.result ? <CallResult r={c.result} /> : null}
       {c.recording?.clientView ? (
-        // A client's people: what the call came to, not the recording or its transcript (Sean, Dec 2026).
-        c.recording.summary ? (
-          <div className="mt-2 rounded-lg border border-[var(--panel-border)] bg-muted/30 px-2.5 py-1.5 text-xs" data-conversation-summary>
-            <p className="flex items-center gap-1.5 font-semibold text-foreground"><Sparkles className="size-3.5 text-primary" aria-hidden /> AI summary</p>
-            {typeof c.recording.summary === "string" ? <p className="mt-1 whitespace-pre-line text-muted-foreground">{c.recording.summary}</p> : (
-              <div className="mt-1 text-muted-foreground">
-                {c.recording.summary.overview ? <p className="leading-relaxed">{c.recording.summary.overview}</p> : null}
-                {c.recording.summary.points?.length ? <ul className="mt-1 list-disc space-y-0.5 pl-4">{c.recording.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
-                {c.recording.summary.next_step ? <p className="mt-1"><span className="font-semibold text-foreground">Next step:</span> {c.recording.summary.next_step}</p> : null}
-              </div>
-            )}
-          </div>
-        ) : c.recording.summaryComing ? (
-          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground" data-conversation-summary="coming">
-            <Sparkles className="size-3.5 text-primary" aria-hidden /> Its AI summary is being written: look again in a minute.
-          </p>
-        ) : null
+        // A client's people: what their client has of the call (Sean, Dec 2026): its recording, its AI summary, its transcript.
+        <ClientCall c={c} />
       ) : c.recording ? (
         c.recording.canPlay ? (
           <div data-conversation-recording>
@@ -269,6 +254,47 @@ function CallCard({ c, when, onChanged }) {
         )
       ) : null}
     </div>
+  );
+}
+
+/**
+ * A recorded call as a client's people see it (Sean, Dec 2026): each part their client has: the recording to play,
+ * the AI summary, and the transcript to read (behind Show transcript). Nothing to ask for: read only.
+ */
+function ClientCall({ c }) {
+  const [open, setOpen] = useState(false);
+  const r = c.recording;
+  const lines = r.lines ?? [];
+  return (
+    <>
+      {r.canPlay && r.sid ? <div data-conversation-recording><RecordingPlayer src={`/api/phone/recordings/${r.sid}`} seconds={r.seconds} /></div> : null}
+      {r.summary ? (
+        <div className="mt-2 rounded-lg border border-[var(--panel-border)] bg-muted/30 px-2.5 py-1.5 text-xs" data-conversation-summary>
+          <p className="flex items-center gap-1.5 font-semibold text-foreground"><Sparkles className="size-3.5 text-primary" aria-hidden /> AI summary</p>
+          {typeof r.summary === "string" ? <p className="mt-1 whitespace-pre-line text-muted-foreground">{r.summary}</p> : (
+            <div className="mt-1 text-muted-foreground">
+              {r.summary.overview ? <p className="leading-relaxed">{r.summary.overview}</p> : null}
+              {r.summary.points?.length ? <ul className="mt-1 list-disc space-y-0.5 pl-4">{r.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
+              {r.summary.next_step ? <p className="mt-1"><span className="font-semibold text-foreground">Next step:</span> {r.summary.next_step}</p> : null}
+            </div>
+          )}
+        </div>
+      ) : r.summaryComing ? (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground" data-conversation-summary="coming">
+          <Sparkles className="size-3.5 text-primary" aria-hidden /> Its AI summary is being written: look again in a minute.
+        </p>
+      ) : null}
+      {lines.length ? (
+        <div className="mt-2" data-conversation-client-transcript>
+          <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} data-call-transcript-toggle
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline">
+            <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+            {open ? "Hide transcript" : "Show transcript"}
+          </button>
+          {open ? <TranscriptLines lines={lines} ours={c.by} theirs={c.them} className="mt-1.5" /> : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 

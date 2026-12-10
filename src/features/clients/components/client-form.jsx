@@ -31,7 +31,7 @@ const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: n
  * notifications about the client and its projects, by notification or by
  * email too; with nobody ticked, its Sales Rep does.
  */
-export default function ClientForm({ client, groups = [], zones = [], reps = [], selectTerms = [], canSelect = false, today = null, campaignTypes = [] }) {
+export default function ClientForm({ client, groups = [], zones = [], reps = [], selectTerms = [], canSelect = false, today = null, campaignTypes = [], callFeatures = false }) {
   const isEdit = Boolean(client?.id);
   const router = useNavigationRouter();
   const [open, setOpen] = useState(false);
@@ -148,6 +148,23 @@ export default function ClientForm({ client, groups = [], zones = [], reps = [],
                 <option value="completed">Completed</option>
               </Select>
             </Field>
+            {/* What its people see of the calls on its leads (Sean, Dec 2026): each part on or off, for what they pay for. */}
+            {/* A new client starts with none of them (Dec 2026), unless ticked here. */}
+            {(isEdit ? "call_summaries" in client : callFeatures) ? (
+              <fieldset className="rounded-lg border border-[var(--panel-border)] p-3 sm:col-span-2" data-client-call-features>
+                <legend className="px-1 text-xs font-medium">Call features for this client&apos;s people</legend>
+                <input type="hidden" name="call_features_shown" value="1" />
+                <p className="mb-2 text-xs text-muted-foreground">On a lead&apos;s Conversation, for every project and user of this client.</p>
+                <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+                  {[["call_summaries", "AI summary"], ["call_transcripts", "Transcripts"], ["call_recordings", "Recordings"]].map(([name, label]) => (
+                    <label key={name} className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" name={name} value="1" defaultChecked={Boolean(client?.[name])} className="size-4 accent-[var(--primary)]" data-call-feature={name} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
             {canSelect && today ? <SelectFields terms={selectTerms} today={today} open={open} fe={fe} invalid={invalid} /> : null}
           </div>
           {reps.length ? (

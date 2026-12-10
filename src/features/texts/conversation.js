@@ -19,7 +19,8 @@ const NUMBERS = "id, phone, contact_name, contact_phone, contact_mobile, decisio
 /**
  * { items, numbers, ourNumber } for a lead its viewer can see, or null (not staff, or not theirs to see). A client's
  * people too, on a lead with an appointment of theirs (Sean, Dec 2026: "all same info available like managers, but
- * without the recordings or transcript"): its calls with their AI summaries, and its texts, to read.
+ * without the recordings or transcript"): its calls, and its texts, to read; of a call, whichever of its AI summary,
+ * transcript and recording their client has (Sean, Dec 2026: clientCallFeatures).
  * items: { key, kind: "call" | "text", dir: "out" | "in", at, ... }:
  *   a call: { seconds, answered, userId, by, them, from, to, recording: { sid, seconds, canPlay, transcript } | null }
  *     transcript (only for whoever may play it): { status: none|transcribing|done|failed, lines, error, summary } | null (Nov 2026)
@@ -38,6 +39,8 @@ export async function getLeadConversation(leadId) {
   const numbers = leadTextNumbers(lead);
   const ourNumber = twilioConfig()?.callerId ?? null;
   if (!admin) return { items: [], numbers, ourNumber };
+  // What a client's people see of its calls (Sean, Dec 2026): what their client has.
+  const sees = client ? await clientCallFeatures(admin, me.company_id) : null;
 
   const LEG = "call_sid, parent_sid, user_id, direction, number, started_at, answered_at, ended_at, talk_seconds";
   const [{ data: texts }, { data: own }] = await Promise.all([
@@ -73,8 +76,8 @@ export async function getLeadConversation(leadId) {
   // Transcripts left waiting: looked at again once this is answered.
   const waiting = (recordings ?? []).filter((r) => r.transcript_status === "transcribing");
   if (waiting.length) after(() => catchUpCallTranscripts(admin, waiting).catch((err) => console.error("[conversation] catch-up", err?.message ?? err)));
-  // A client reads a call's AI summary, not its transcript: one not written yet is written now, for next time.
-  const unsummed = client && summariesReady() ? (recordings ?? []).filter((r) => r.transcript_status === "done" && r.transcript?.length && !r.summary).slice(0, 3) : [];
+  // A client's people with AI summaries: one not written yet is written now, for next time.
+  const unsummed = client && sees.summaries && summariesReady() ? (recordings ?? []).filter((r) => r.transcript_status === "done" && r.transcript?.length && !r.summary).slice(0, 3) : [];
 
   const people = [...new Set([...calls.map((c) => c.userId), ...(texts ?? []).map((t) => t.user_id)].filter(Boolean))];
   const { data: users } = people.length ? await admin.from("users").select("id, first_name, last_name").in("id", people) : { data: [] };
@@ -84,9 +87,15 @@ export async function getLeadConversation(leadId) {
     ...calls.map((c) => {
       const rec = (recordings ?? []).find((r) => r.call_sid === c.recordedOn);
       const canPlay = Boolean(rec) && (me.role === "admin" || rec.user_id === me.id);
-      // A client's: no recording or transcript, only what the call came to (its AI summary).
+      // A client's: what their client has of it (Sean, Dec 2026): its AI summary, its transcript to read, its recording
+      // to play; each one on or off for the client.
       const recording = !rec ? null : client
-        ? { seconds: rec.seconds, canPlay: false, clientView: true, summary: rec.summary ?? null, summaryComing: unsummed.includes(rec) }
+        ? {
+          seconds: rec.seconds, clientView: true,
+          canPlay: sees.recordings, sid: sees.recordings ? rec.recording_sid : null,
+          summary: sees.summaries ? rec.summary ?? null : null, summaryComing: unsummed.includes(rec),
+          lines: sees.transcripts && rec.transcript_status === "done" ? rec.transcript ?? [] : [],
+        }
         : {
           sid: rec.recording_sid, seconds: rec.seconds, canPlay,
           // Every one that can be played has its transcript, or a way to ask for it ("none": never sent).
@@ -120,6 +129,20 @@ export async function getLeadConversation(leadId) {
   }
 
   return { items, numbers, ourNumber };
+}
+
+/** Each of a call's parts a client's people are shown, by default before the columns' migration has run (the summary only). */
+const CLIENT_SEES_BEFORE = { summaries: true, transcripts: false, recordings: false };
+
+/**
+ * What a client's people see of the calls on its leads (Sean, Dec 2026: each one on or off for the client, as part of
+ * what they pay for): { summaries, transcripts, recordings }.
+ */
+export async function clientCallFeatures(admin, companyId) {
+  if (!companyId) return { summaries: false, transcripts: false, recordings: false };
+  const { data, error } = await admin.from("companies").select("call_summaries, call_transcripts, call_recordings").eq("id", companyId).maybeSingle();
+  if (error) return CLIENT_SEES_BEFORE;
+  return { summaries: Boolean(data?.call_summaries), transcripts: Boolean(data?.call_transcripts), recordings: Boolean(data?.call_recordings) };
 }
 
 /**

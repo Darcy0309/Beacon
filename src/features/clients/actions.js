@@ -84,6 +84,12 @@ export async function saveCompany(prevState, formData) {
     // How its leads are laid out (Campaign Types, Nov 2026): only when the form offers it (none to choose, or the
     // database without them yet, leaves it as it is).
     ...(formData.has("campaign_type_id") ? { campaign_type_id: n(formData, "campaign_type_id") } : {}),
+    // What its people see of calls (Sean, Dec 2026): only when the form shows the boxes (an unticked box isn't sent).
+    ...(formData.get("call_features_shown") === "1" ? {
+      call_summaries: formData.get("call_summaries") === "1",
+      call_transcripts: formData.get("call_transcripts") === "1",
+      call_recordings: formData.get("call_recordings") === "1",
+    } : {}),
   };
   // A state as its two letters ("az" -> "AZ").
   if (payload.state) payload.state = payload.state.toUpperCase();

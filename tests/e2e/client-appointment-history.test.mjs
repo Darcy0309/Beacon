@@ -5,6 +5,10 @@
  * summary, the results logged, the texts), Appointments, Appointment Updates, Deliveries and Emails, to read. No
  * recording, transcript, call notes or text box. On a lead with no appointment, none of it.
  *
+ * Each of a call's parts on or off for the client (Sean, Dec 2026): with AI summary, Transcripts and Recordings on,
+ * the recording plays and the transcript reads; with them off, neither, nor the summary. Set on the client's Edit;
+ * a new client starts with all three off.
+ *
  *   node tests/run.mjs tests/e2e/client-appointment-history.test.mjs
  */
 import { check, finish, section, until } from "../support/assert.mjs";
@@ -19,6 +23,9 @@ const hex = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.t
 const CALL = `CA${hex()}`, REC = `RE${hex()}`;
 
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Insurance`)}) returning id`));
+const startsWith = sql(`select call_summaries::text || call_transcripts::text || call_recordings::text from public.companies where id=${company}`);
+const features = (summaries, transcripts, recordings) => sql(`update public.companies set call_summaries=${summaries}, call_transcripts=${transcripts}, call_recordings=${recordings} where id=${company}`);
+features(true, false, false);
 const project = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, start_date)
   values (${lit(`${TAG} Churches`)}, ${company}, (select id from public.project_types where code='APPT'), 1, current_date - 30) returning id`));
 sql(`update public.users set company_id = ${company} where id = ${CLIENT}`);
@@ -63,6 +70,48 @@ try {
   const api = await client.ev(`fetch('/api/leads/${L1}/conversation').then((r) => r.json())`);
   check("the conversation as the page asks for it: no recording's id", Array.isArray(api?.items) && !JSON.stringify(api).includes(REC) && !JSON.stringify(api).includes("TRANSCRIPT"), JSON.stringify(api).slice(0, 200));
   check("the recording can't be played", (await client.ev(`fetch('/api/phone/recordings/${REC}').then((r) => r.status)`)) === 403);
+
+  section("Transcripts and Recordings on for the client");
+  features(true, true, true);
+  await client.go(`/leads/${L1}`, 5000);
+  await until(() => client.ev(`!!document.querySelector('[data-tab-panel="conversation"] [data-conversation-recording]')`));
+  check("the recording's player", await client.ev(`!!document.querySelector('[data-tab-panel="conversation"] [data-conversation-recording]')`));
+  check("…the AI summary still", (await panel("conversation")).includes(`${TAG} overview of the call`));
+  check("the transcript behind Show transcript", !(await panel("conversation")).includes("TRANSCRIPT line")
+    && await client.ev(`!!document.querySelector('[data-conversation-client-transcript] [data-call-transcript-toggle]')`));
+  await client.ev(`document.querySelector('[data-conversation-client-transcript] [data-call-transcript-toggle]').click()`);
+  check("…and read on the click", await until(async () => (await panel("conversation")).includes(`${TAG} TRANSCRIPT line`)));
+  check("…with nothing to ask for (no AI summary button)", !(await client.ev(`!!document.querySelector('[data-tab-panel="conversation"] [data-call-summary-toggle]')`)));
+  check("the recording may be fetched now", (await client.ev(`fetch('/api/phone/recordings/${REC}').then((r) => r.status)`)) !== 403);
+
+  section("All three off for the client");
+  features(false, false, false);
+  await client.go(`/leads/${L1}`, 5000);
+  await until(() => client.ev(`!!document.querySelector('[data-tab-panel="conversation"]')`));
+  const off = await panel("conversation");
+  check("the call, without its summary, transcript or recording", off.includes("Outgoing call") && !off.includes("overview of the call")
+    && !(await client.ev(`!!document.querySelector('[data-tab-panel="conversation"] [data-conversation-recording], [data-conversation-client-transcript]')`)));
+  check("…nor the recording fetched", (await client.ev(`fetch('/api/phone/recordings/${REC}').then((r) => r.status)`)) === 403);
+
+  section("Set on the client's Edit");
+  features(true, true, true);
+  const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1440, height: 950 });
+  await admin.go(`/clients/${encodeURIComponent(sql(`select name from public.companies where id=${company}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""))}`, 5000);
+  await until(() => admin.ev(`!!document.querySelector('[data-edit-client]')`));
+  // Pressed until it opens: a press before the page is ready does nothing.
+  await until(() => admin.ev(`document.querySelector('[data-client-call-features]') ? true : (document.querySelector('[data-edit-client]')?.click(), false)`));
+  check("three boxes, all ticked", await admin.ev(`[...document.querySelectorAll('[data-call-feature]')].length === 3 && [...document.querySelectorAll('[data-call-feature]')].every((b) => b.checked)`));
+  await admin.ev(`document.querySelector('[data-call-feature="call_transcripts"]').click(); document.querySelector('[data-call-feature="call_recordings"]').click()`);
+  await admin.ev(`document.querySelector('[data-client-form]').requestSubmit()`);
+  check("saved: AI summary on, Transcripts and Recordings off",
+    await until(() => sql(`select call_summaries::text || call_transcripts::text || call_recordings::text from public.companies where id=${company}`) === "truefalsefalse"),
+    sql(`select call_summaries::text || call_transcripts::text || call_recordings::text from public.companies where id=${company}`));
+
+  section("A new client");
+  check("starts with all three off", startsWith === "falsefalsefalse", startsWith);
+  await admin.go("/clients", 5000);
+  await until(() => admin.ev(`document.querySelector('[data-client-call-features]') ? true : (document.querySelector('[data-new-client]')?.click(), false)`));
+  check("New client: the three boxes, unticked", await admin.ev(`[...document.querySelectorAll('[data-call-feature]')].length === 3 && [...document.querySelectorAll('[data-call-feature]')].every((b) => !b.checked)`));
 
   section("A lead with no appointment");
   await client.go(`/leads/${L2}`, 5000);
