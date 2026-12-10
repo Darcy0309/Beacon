@@ -3,7 +3,7 @@
  * on a project's list: narrowed by the names' data (employees, SIC, state)
  * and sorted; names a client no longer wants (under 5 employees) picked and
  * made Removed; then every Removed one put back to Viable-CallBack, shared
- * out to the project's reps again. No call recorded, a note on each.
+ * out to the project's reps again. No call recorded, and (Dec 2026) no note in the internal notes.
  *
  *   npm run test:e2e
  */
@@ -72,7 +72,7 @@ try {
   await admin.ev("document.querySelector('[data-change-go]').click()");
   check("changed, and said", Boolean(await when(admin, `[...document.querySelectorAll('[data-sonner-toast]')].some((t) => /3 names changed to Removed/.test(t.textContent))`)));
   check("…those three Removed, the rest as they were", ["Tiny Tile", "Four Roofs", "Two Movers"].every((n) => resultOf(n) === "Removed") && resultOf("Ten Paint") === "Viable-CallBack" && resultOf("Big Builders") === "Viable-CallBack");
-  check("…a note on each, no call recorded", /Call result changed from Viable-CallBack to Removed/.test(sql(`select notes from public.lead_notes where lead_id = ${id["Tiny Tile"]}`))
+  check("…no note in their internal notes (Sean, Dec 2026), no call recorded", !/Call result changed/.test(sql(`select coalesce(string_agg(notes, ' '), '') from public.lead_notes where lead_id in (${Object.values(id).join(",")})`))
     && sql(`select count(*) from public.call_records where lead_id in (${Object.values(id).join(",")})`) === "0");
 
   section("Every Removed one back to Viable");

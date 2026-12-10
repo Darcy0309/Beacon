@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 68 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 69 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -5853,6 +5853,36 @@ begin
     def := replace(def, a_back, E'    else\n      v_pay := v_pay || public.charge_back(l.id, v_appt.id, array[''confirmation'']');
     execute def;
     raise notice 'not confirmed: record_call_result takes Appointment-Not Confirmed';
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270427100000_result_change_no_note.sql
+-- ==============================================================================================================
+
+-- Result Change leaves the internal notes alone (Sean, Dec 2026: "12/3/26 seanf: Call result changed from Removed to
+-- Viable-Staged … It's also showing in the internal notes on the lead record pages. Can we change it so these call
+-- result changes I might do don't populate the internal notes?"). change_results() no longer adds that line to each
+-- name's notes; the Activity log still keeps who changed how many, to what.
+--
+-- Changed where it says so, in change_results() as it is now. Safe to run more than once.
+
+do $$
+declare
+  def text;
+  anchor text := E'    perform public.add_name_note(l.id, v_stamp || '' Call result changed from '' || l.was || '' to '' || v_result.name || ''.'');\n';
+begin
+  for def in select pg_get_functiondef(p.oid) from pg_proc p where p.proname = 'change_results' and p.pronamespace = 'public'::regnamespace loop
+    if position(anchor in def) = 0 then
+      if position('Call result changed from' in def) > 0 then
+        raise warning 'result change: change_results is not as expected; left as it is';
+      end if;
+      continue;
+    end if;
+    execute replace(def, anchor, E'    -- No note on the name (Dec 2026): the internal notes are the callers'', not a log of result changes.\n');
+    raise notice 'result change: no more notes on the names changed';
   end loop;
 end $$;
 
