@@ -30,6 +30,7 @@ const STATUS_TONE = {
   Confirmed: "var(--neon-emerald)",
   Held: "var(--neon-violet)",
   Rescheduled: "var(--neon-amber)",
+  "Not Confirmed": "var(--neon-amber)",
   Cancelled: "var(--neon-rose)",
   "No Show": "var(--muted-foreground)",
   Invalid: "var(--neon-rose)",

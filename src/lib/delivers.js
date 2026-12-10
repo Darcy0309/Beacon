@@ -21,4 +21,4 @@ export const wantsDelivery = (setting, kind) => !kind || delivers(setting) === "
  */
 export const deliveryKind = ({ effect = null, appointmentId = null } = {}) =>
   effect === "promote" ? "leads"
-    : ["appointment", "confirm", "reschedule", "appointment_invalid"].includes(effect) || appointmentId ? "appointments" : "leads";
+    : ["appointment", "confirm", "not_confirmed", "reschedule", "appointment_invalid"].includes(effect) || appointmentId ? "appointments" : "leads";

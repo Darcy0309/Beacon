@@ -34,7 +34,7 @@ export function deliverySettings(value) {
 export const holds = (settings, kind) => (kind === "appointment" ? settings.appointments : settings.leads) === "hold";
 
 // News of an appointment already sent (call result effects): confirmed, cancelled (marked invalid), or rescheduled.
-const NEWS = new Set(["confirm", "appointment_invalid", "reschedule"]);
+const NEWS = new Set(["confirm", "not_confirmed", "appointment_invalid", "reschedule"]);
 
 /**
  * Whether a call result's sheet waits in QA. News of an appointment the client already has (Confirmed,

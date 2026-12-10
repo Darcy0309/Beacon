@@ -26,7 +26,7 @@ check("no kind given: everyone", wantsDelivery("leads", null) && wantsDelivery("
 section("What a delivery is");
 is("a call that made a lead", deliveryKind({ effect: "promote", appointmentId: 7 }), "leads");
 is("one that set, confirmed, moved or cancelled an appointment",
-  ["appointment", "confirm", "reschedule", "appointment_invalid"].map((effect) => deliveryKind({ effect })), Array(4).fill("appointments"));
+  ["appointment", "confirm", "not_confirmed", "reschedule", "appointment_invalid"].map((effect) => deliveryKind({ effect })), Array(5).fill("appointments"));
 is("sent again by hand: an appointment if it has one, else a lead", [deliveryKind({ appointmentId: 7 }), deliveryKind({})], ["appointments", "leads"]);
 
 section("Producers");

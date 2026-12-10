@@ -38,8 +38,9 @@ export function parseDeliveryAddresses(text, linkOnly = false) {
  * the sheet (Sean, Oct 2026): confirmed, cancelled (marked invalid), or
  * rescheduled (Nov 2026: set again on another day). By the call result's effect.
  */
-export const APPOINTMENT_NOTICES = { confirm: "CONFIRMED", appointment_invalid: "CANCELLED", reschedule: "RESCHEDULED" };
-const NOTICE_COLOR = { CANCELLED: "#b91c1c", RESCHEDULED: "#b45309" };
+// Dec 2026: Appointment-Not Confirmed, "(NOT CONFIRMED)": the client to call the prospect to confirm themselves.
+export const APPOINTMENT_NOTICES = { confirm: "CONFIRMED", not_confirmed: "NOT CONFIRMED", appointment_invalid: "CANCELLED", reschedule: "RESCHEDULED" };
+const NOTICE_COLOR = { CANCELLED: "#b91c1c", RESCHEDULED: "#b45309", "NOT CONFIRMED": "#c2410c" };
 
 /** Whether a call result ({ delivers, effect }) emails the client the lead sheet: a lead or an appointment, or news of one. */
 export const sendsSheet = (result) => Boolean(result?.delivers || APPOINTMENT_NOTICES[result?.effect]);

@@ -17,7 +17,7 @@ import { fillPlaces } from "@/lib/server/zip-places";
 import { todayIn, upcomingXdate } from "@/lib/dates";
 
 // A DB Dev result that makes a name a lead or an appointment (it goes on to the appointment project).
-const LEAD_EFFECTS = new Set(["promote", "appointment", "confirm", "reschedule", "appointment_invalid"]);
+const LEAD_EFFECTS = new Set(["promote", "appointment", "confirm", "not_confirmed", "reschedule", "appointment_invalid"]);
 
 const MAX_CSV_BYTES = MAX_IMPORT_MB * 1024 * 1024;
 // Leads per insert: each one is a round trip, and each is one statement the

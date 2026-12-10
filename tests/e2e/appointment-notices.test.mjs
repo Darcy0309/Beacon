@@ -33,7 +33,7 @@ const held = () => Number(sql(`select count(*) from public.delivery_holds where 
 const inDays = (n) => sql(`select ((now() at time zone public.business_tz())::date + ${n})::text`);
 
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Capital Insurance`)}) returning id`));
-const APPT = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, email) values (${lit(`${TAG} Appointments`)}, ${company}, ${typeId("APPT")}, 1, ${lit(TO)}) returning id`));
+const APPT = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, email, confirmation_rate) values (${lit(`${TAG} Appointments`)}, ${company}, ${typeId("APPT")}, 1, ${lit(TO)}, 5) returning id`));
 sql(`insert into public.project_assignments (project_id, ae_user_id) values (${APPT}, ${SEAN})`);
 const COMPANY = `${TAG} Delta Door and Components LLC`;
 const lead = Number(sql(`insert into public.leads (company_name, contact_name, phone, city, state, project_id, assigned_user_id, stage, result_id)
@@ -60,34 +60,51 @@ const record = async (page, result, note) => {
 try {
   const sean = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 1400, height: 1000 });
 
+  // Appointment-Not Confirmed (Sean, Dec 2026): not reached, not cancelled either; the client to call to confirm.
+  section("Not Confirmed");
+  const confirmPay = () => sql(`select coalesce(sum(amount), 0)::text from public.pay_events where lead_id = ${lead} and kind = 'confirmation'`);
+  const nhint = await record(sean, "Appointment-Not Confirmed", "Left Dana a voicemail and a text; please call her to confirm before heading out");
+  check("the Client notes box is there for it, saying the client is emailed NOT CONFIRMED", /NOT CONFIRMED/.test(nhint ?? ""), nhint);
+  check("the lead sheet is emailed to the client", Boolean(await until(() => sent().length === 1, { timeout: 15000 })), JSON.stringify(mail.messages.map((m) => m.to)));
+  const unconfirmed = sent()[0];
+  check("…as “Appointment - <company> (NOT CONFIRMED)”", unconfirmed?.headers.subject === `Appointment - ${COMPANY} (NOT CONFIRMED)`, unconfirmed?.headers.subject);
+  const nbody = unconfirmed ? plain(unconfirmed) : "";
+  check("…marked not confirmed, with the note", nbody.includes("APPOINTMENT NOT CONFIRMED") && nbody.includes("please call her to confirm"), nbody.slice(0, 400));
+  check("…straight away: nothing waiting in QA", held() === 0, String(held()));
+  check("the appointment reads Not Confirmed, not confirmed yet",
+    sql(`select s.name || ' ' || (a.confirmed_at is null) from public.appointments a join public.appointment_statuses s on s.id = a.status_id where a.lead_id = ${lead}`) === "Not Confirmed true");
+  check("…and Sean is paid confirmation for it", confirmPay() === "5.00", confirmPay());
+
   section("Confirmed");
   const hint = await record(sean, "Appointment-Confirmed", "Confirmed with Dana; bring the dec pages");
   check("the Client notes box is there for it, saying the client is emailed", /CONFIRMED/.test(hint ?? ""), hint);
-  check("the lead sheet is emailed to the client again", Boolean(await until(() => sent().length === 1, { timeout: 15000 })), JSON.stringify(mail.messages.map((m) => m.to)));
-  const confirmed = sent()[0];
+  check("the lead sheet is emailed to the client again", Boolean(await until(() => sent().length === 2, { timeout: 15000 })), JSON.stringify(mail.messages.map((m) => m.to)));
+  check("…confirmation not paid twice", confirmPay() === "5.00", confirmPay());
+  const confirmed = sent()[1];
   check("…as “Appointment - <company> (CONFIRMED)”", confirmed?.headers.subject === `Appointment - ${COMPANY} (CONFIRMED)`, confirmed?.headers.subject);
   const body = confirmed ? plain(confirmed) : "";
   check("…marked confirmed, with the note and the appointment to add to a calendar",
     body.includes("APPOINTMENT CONFIRMED") && body.includes("Confirmed with Dana; bring the dec pages") && body.includes("10:00 AM") && /Add to calendar/.test(body), body.slice(body.indexOf("LEAD SHEET"), body.indexOf("LEAD SHEET") + 1500));
-  check("…and kept on the lead", sql(`select string_agg(result || ':' || status, ',') from public.lead_deliveries where lead_id = ${lead}`) === "Appointment-Confirmed:sent");
+  check("…and kept on the lead", sql(`select string_agg(result || ':' || status, ',' order by id) from public.lead_deliveries where lead_id = ${lead}`) === "Appointment-Not Confirmed:sent,Appointment-Confirmed:sent");
   check("…straight away, though appointments are held for QA: nothing waiting in QA", held() === 0, String(held()));
 
   section("Cancelled");
   await record(sean, "Appointment-Invalid", "Cancelled: the owner is out of town until next month");
-  check("the client is emailed again", Boolean(await until(() => sent().length === 2, { timeout: 15000 })));
-  const cancelled = sent()[1];
+  check("the client is emailed again", Boolean(await until(() => sent().length === 3, { timeout: 15000 })));
+  const cancelled = sent()[2];
   check("…as “Appointment - <company> (CANCELLED)”", cancelled?.headers.subject === `Appointment - ${COMPANY} (CANCELLED)`, cancelled?.headers.subject);
   const cbody = cancelled ? plain(cancelled) : "";
   check("…the appointment shown cancelled, with the reason, and nothing to add to a calendar",
     cbody.includes("APPOINTMENT CANCELLED") && /10:00 AM \(CANCELLED\)/.test(cbody) && cbody.includes("out of town until next month") && !/Add to calendar/.test(cbody), cbody.slice(0, 400));
   check("…straight away too: nothing waiting in QA", held() === 0, String(held()));
+  check("…its confirmation pay taken back", confirmPay() === "0.00", confirmPay());
 
   section("Sent again by hand");
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage();
   await admin.go(`/leads/${lead}`, 4000);
   await admin.click('[role=tab][data-tab="deliveries"]');
   await admin.click("[data-resend-delivery]");
-  check("“Send to client again” sends the latest: cancelled", Boolean(await until(() => sent().length === 3, { timeout: 15000 })) && sent()[2]?.headers.subject === `Appointment - ${COMPANY} (CANCELLED)`, sent()[2]?.headers.subject);
+  check("“Send to client again” sends the latest: cancelled", Boolean(await until(() => sent().length === 4, { timeout: 15000 })) && sent()[3]?.headers.subject === `Appointment - ${COMPANY} (CANCELLED)`, sent()[3]?.headers.subject);
 
   // Appointment-Rescheduled (Sean, Nov 2026): the invalid one set again on another day.
   section("Rescheduled, after it was cancelled");
@@ -108,9 +125,9 @@ try {
   await sean.fill('[data-appt-fields] select[name="appt_time"]', "1:30 PM");
   await sean.fill("[data-client-note]", "Moved: Dana is traveling that week");
   await sean.click("button", "Save:");
-  check("the client is emailed again", Boolean(await until(() => sent().length === 4, { timeout: 15000 })),
+  check("the client is emailed again", Boolean(await until(() => sent().length === 5, { timeout: 15000 })),
     await sean.ev(`[...document.querySelectorAll('[role=alert], [data-sonner-toast]')].map((e) => e.textContent).join(' | ')`));
-  const moved = sent()[3];
+  const moved = sent()[4];
   check("…as “Appointment - <company> (RESCHEDULED)”", moved?.headers.subject === `Appointment - ${COMPANY} (RESCHEDULED)`, moved?.headers.subject);
   const mbody = moved ? plain(moved) : "";
   check("…marked rescheduled, the new time to add to a calendar, and why",
@@ -124,7 +141,7 @@ try {
     const o = await followUps(sean);
     return o?.includes("Appointment-Confirmed") ? o : null;
   });
-  check("…to be confirmed again", JSON.stringify(now) === JSON.stringify(["Appointment-Confirmed", "Appointment-Rescheduled", "Appointment-Invalid"]), JSON.stringify(now));
+  check("…to be confirmed again", JSON.stringify(now) === JSON.stringify(["Appointment-Confirmed", "Appointment-Not Confirmed", "Appointment-Rescheduled", "Appointment-Invalid"]), JSON.stringify(now));
 
   section("Daily Production counts it against Sean");
   await admin.go("/", 8000);

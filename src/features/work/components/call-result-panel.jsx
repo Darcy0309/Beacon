@@ -60,7 +60,7 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
     const type = followUp.setStage === "dbdev" ? "DBDV" : "APPT";
     // One marked invalid can only be set again (Appointment-Rescheduled, Sean, Nov 2026).
     return results.filter((r) => r.applies_to === "appointment" && r.project_type === type
-      && (followUp.invalid ? r.effect === "reschedule" : r.effect !== "confirm" || !followUp.confirmed));
+      && (followUp.invalid ? r.effect === "reschedule" : !["confirm", "not_confirmed"].includes(r.effect) || !followUp.confirmed));
   }, [results, followUp]);
   const picked = [...onSheet, ...followUpResults].find((r) => r.id === chosen) ?? null;
   // The appointment the date fields start from: the one an Appointment moves, or the one Appointment-Rescheduled sets again.
@@ -238,6 +238,7 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
               <Field label="Client notes" error={fe("client_note")}
                 hint={picked.effect === "appointment_invalid" ? "The client is emailed the lead sheet, marked CANCELLED, with these: say why. Earlier notes stay, a trail of what took place."
                   : picked.effect === "reschedule" ? "The client is emailed the lead sheet, marked RESCHEDULED, with the new day and these: say why it moved. Earlier notes stay."
+                  : picked.effect === "not_confirmed" ? "The client is emailed the lead sheet, marked NOT CONFIRMED, with these: say what you did (message, text, email) and ask them to call the prospect to confirm before heading out. Earlier notes stay."
                   : picked.effect === "confirm" ? "The client is emailed the lead sheet, marked CONFIRMED, with these: add anything they need to know. Earlier notes stay."
                   : "The client sees these, with the lead sheet. Add to them: earlier ones stay, a trail of what took place."}>
                 <StampedTextarea dictation name="client_note" rows={4} maxLength={CLIENT_NOTE_MAX} defaultValue={dv("client_note", clientNote ?? "")} aria-invalid={invalid("client_note")} data-client-note />

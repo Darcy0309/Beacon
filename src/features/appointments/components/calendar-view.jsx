@@ -193,7 +193,7 @@ export default function CalendarView(props) {
 
 const APPT_TONE = {
   "Awaiting confirmation": "amber", Scheduled: "cyan", Confirmed: "emerald", Held: "violet",
-  Rescheduled: "amber", Cancelled: "rose", "No Show": "slate",
+  Rescheduled: "amber", "Not Confirmed": "amber", Cancelled: "rose", "No Show": "slate",
 };
 
 /** One row of the detail list, hidden when there is nothing to show. */

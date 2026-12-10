@@ -202,7 +202,7 @@ const XDATE_ROWS = [
   ["E&O", "eo_xdate", "eo_carrier"],
 ];
 
-const APPT_TONE = { Scheduled: "cyan", Confirmed: "emerald", Held: "violet", Rescheduled: "amber", Cancelled: "rose", "No Show": "slate", Invalid: "rose" };
+const APPT_TONE = { Scheduled: "cyan", Confirmed: "emerald", Held: "violet", Rescheduled: "amber", "Not Confirmed": "amber", Cancelled: "rose", "No Show": "slate", Invalid: "rose" };
 const STAGE = { dbdev: "Database development", appt: "Appointment setting" };
 
 /**
@@ -350,7 +350,7 @@ export default async function LeadSheet({ params, searchParams }) {
   const texting = Boolean(conversation) && canRecord && Boolean(twilioConfig());
   // An appointment found invalid, its lead not since given another (Sean, Oct 2026: "call next year"):
   // put back on the call list on a later day. And, until that day, when it comes back.
-  const callBackLater = staff && canRecord && r.stage === "appt" && !["appointment", "confirm"].includes(r.result?.effect)
+  const callBackLater = staff && canRecord && r.stage === "appt" && !["appointment", "confirm", "not_confirmed"].includes(r.result?.effect)
     && activity.appointments.some((a) => a.invalid);
   const callBackOn = r.call_back_on && String(r.call_back_on) > today ? String(r.call_back_on) : null;
   // The appointment an Appointment result would move (record_call_result's rule: still to come or

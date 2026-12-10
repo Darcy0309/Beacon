@@ -25,6 +25,9 @@ check("…news of an appointment: “Appointment - <company> (CONFIRMED)” or �
 check("…or “(RESCHEDULED)” (Sean, Nov 2026), by Appointment-Rescheduled, which sends the sheet",
   APPOINTMENT_NOTICES.reschedule === "RESCHEDULED" && sendsSheet({ effect: "reschedule" })
   && deliverySubject("Appointment-Rescheduled", "Delta Door", APPOINTMENT_NOTICES.reschedule) === "Appointment - Delta Door (RESCHEDULED)");
+check("…or “(NOT CONFIRMED)” (Sean, Dec 2026), by Appointment-Not Confirmed, which sends the sheet",
+  APPOINTMENT_NOTICES.not_confirmed === "NOT CONFIRMED" && sendsSheet({ effect: "not_confirmed" })
+  && deliverySubject("Appointment-Not Confirmed", "Delta Door", APPOINTMENT_NOTICES.not_confirmed) === "Appointment - Delta Door (NOT CONFIRMED)");
 check("a lead or an appointment sends the sheet, and so do confirmed and invalid; other results do not",
   sendsSheet({ delivers: true }) && sendsSheet({ effect: "confirm" }) && sendsSheet({ effect: "appointment_invalid" }) && !sendsSheet({ effect: "none" }) && !sendsSheet({ effect: "lead_invalid" }) && !sendsSheet(null));
 
