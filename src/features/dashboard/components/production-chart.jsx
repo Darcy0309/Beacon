@@ -20,7 +20,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { addDays, addMonths, formatRange, todayIso } from "@/lib/dates";
 import MonthJump from "@/components/shared/month-jump";
-import { CHART_RANGES, DAY_AXIS, axisMax, chartPoints, chartStats, goalFrom, workdaysBetween } from "@/lib/production-chart";
+import { CHART_RANGES, chartPoints, chartStats, dayScale, goalFrom, workdaysBetween } from "@/lib/production-chart";
+import { niceScale } from "@/lib/chart-scale";
 import { cn } from "@/lib/utils";
 import { saveProductionGoal } from "@/features/dashboard/actions";
 import { dashboardHref } from "@/features/dashboard/components/period-switch";
@@ -124,7 +125,8 @@ function Stats({ label, color, s, per }) {
     <div data-production-stats={label.toLowerCase()}>
       <div className="mb-1.5 flex items-center gap-1.5 text-[0.62rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
         <span className="size-2 rounded-full" style={{ background: color }} /> {label}
-        <span className="ml-auto text-sm font-bold normal-case tracking-normal text-foreground tabular-nums">{fmt(s.total)}</span>
+        {/* Beside what it counts (Sean, Dec 2026), not off at the far side. */}
+        <span className="ml-1 text-sm font-bold normal-case tracking-normal text-foreground tabular-nums" data-stats-total>{fmt(s.total)}</span>
       </div>
       <dl className="grid grid-cols-[repeat(3,minmax(0,0.8fr))_repeat(2,minmax(0,1.2fr))] gap-2">
         {items.map(([k, v, sub, tone]) => (
@@ -173,7 +175,9 @@ export default function ProductionChart({ data, range, goals, options, selected,
     ...(show !== "leads" ? [{ key: "appts", goal: "goalAppts", color: APPTS, label: "Appointments" }] : []),
   ];
   const top = Math.max(0, ...points.flatMap((p) => series.flatMap((s) => [p[s.key], p[s.goal] ?? 0])));
-  const max = axisMax(top, oneDay ? DAY_AXIS : 4);
+  // A day in fives; a longer range in round steps (10s, 25s, …) to a round top.
+  const scale = oneDay ? dayScale(top) : niceScale(top, 4);
+  const max = scale.top;
   const w = width - PAD.left - PAD.right;
   const h = HEIGHT - PAD.top - PAD.bottom;
   const x = (i) => PAD.left + (points.length > 1 ? (i / (points.length - 1)) * w : w / 2);
@@ -249,10 +253,10 @@ export default function ProductionChart({ data, range, goals, options, selected,
         <svg width={width} height={HEIGHT} className="block" role="img"
           aria-label={`Leads ${stats.leads.total}, appointments ${stats.appts.total}, ${formatRange(range.from, range.to)}`}
           onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-          {[0, 0.25, 0.5, 0.75, 1].map((t) => (
-            <g key={t}>
-              <line x1={PAD.left} x2={width - PAD.right} y1={y(max * t)} y2={y(max * t)} stroke="var(--panel-border)" strokeDasharray={t ? "2 4" : undefined} />
-              <text x={PAD.left - 6} y={y(max * t) + 3} textAnchor="end" className="fill-muted-foreground text-[10px] tabular-nums">{fmt(max * t)}</text>
+          {scale.ticks.map((t) => (
+            <g key={t} data-axis-tick={t}>
+              <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--panel-border)" strokeDasharray={t ? "2 4" : undefined} />
+              <text x={PAD.left - 6} y={y(t) + 3} textAnchor="end" className="fill-muted-foreground text-[10px] tabular-nums">{fmt(t)}</text>
             </g>
           ))}
           {points.map((p, i) => ((i % step === 0 && points.length - 1 - i >= step * 0.6) || i === points.length - 1 ? (

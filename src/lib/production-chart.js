@@ -181,6 +181,17 @@ export function chartStats({ days = [], hours = [] }, range, goals = {}, rates =
   return { leads: stat("leads"), appts: stat("appts"), per: oneDay ? "hour" : points.length && points[0].from !== points[0].to ? "week" : "day" };
 }
 
+/**
+ * The 1D value axis (Sean, Dec 2026: "increments of 5 … we might cap out at 25-30 appts in a single day"): 0 to
+ * at least 30 in fives, on up in fives as the day grows, in tens past 60. Its top and the ticks up to it.
+ */
+export function dayScale(v) {
+  const m = Math.max(0, Number(v) || 0);
+  const step = m > 60 ? 10 : 5;
+  const top = Math.max(30, Math.ceil(m / step - 1e-9) * step);
+  return { top, ticks: Array.from({ length: top / step + 1 }, (_, i) => i * step) };
+}
+
 /** A round top for the value axis, at least `floor`. */
 export function axisMax(v, floor = 4) {
   if (v <= floor) return floor;

@@ -39,7 +39,14 @@ try {
 
   section("In place of Lead Volume: what the team developed");
   check("the chart, and no Lead Volume", Boolean(await until(async () => /Leads & Appointments Developed/i.test(await chart()))) && !/Lead Volume/i.test(await admin.text()));
-  check("1D to begin with: today from 5 AM to 6 PM, counted up to 100", (await current()) === "1D" && /5 AM/.test(await chart()) && /6 PM/.test(await chart()) && /\b100\b/.test(await chart()), await current());
+  check("1D to begin with: today from 5 AM to 6 PM", (await current()) === "1D" && /5 AM/.test(await chart()) && /6 PM/.test(await chart()), await current());
+  // Sean (Dec 2026): "increments of 5 … we might cap out at 25-30 appts in a single day".
+  const ticks = await admin.ev(`[...document.querySelectorAll('[data-production-chart] [data-axis-tick]')].map((t) => t.dataset.axisTick).join(",")`);
+  check("…counted in fives, to 30 at least", /^0,5,10,15,20,25,30(,\d+)*$/.test(ticks) && ticks.split(",").every((t, i) => Number(t) === i * 5), ticks);
+  // Sean (Dec 2026): "move the 7 for leads over next to where it says Leads".
+  const gap = await admin.ev(`(() => { const s = document.querySelector('[data-production-stats="leads"] [data-stats-total]'); const dot = s.previousElementSibling;
+    return Math.round(s.getBoundingClientRect().left - dot.getBoundingClientRect().right); })()`);
+  check("…each total beside its name", gap > 0 && gap < 90, gap);
   const leads = await admin.ev(`document.querySelector('[data-production-stats="leads"]')?.innerText ?? ''`);
   check("…today's leads and appointments, with high, low, average an hour and per hour worked",
     /LEADS\s*[2-9]/i.test(leads) && /High/i.test(leads) && /Avg\/hr/i.test(leads) && /Per hour/i.test(leads), leads);

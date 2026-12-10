@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Unit tests for the administrator's production chart: ranges, points, per-hour figures and goals. */
-import { axisMax, chartPoints, chartRange, chartStats, goalFrom, workdaysBetween } from "../../src/lib/production-chart.js";
+import { axisMax, chartPoints, dayScale, chartRange, chartStats, goalFrom, workdaysBetween } from "../../src/lib/production-chart.js";
 
 let failures = 0;
 const check = (label, cond, detail = "") => {
@@ -43,6 +43,10 @@ is("goals only where a month has one", [y[0].goalLeads, y.at(-1).goalLeads != nu
 // --- goals ---------------------------------------------------------------------
 is("5 lead managers × 4 hours × 21 days × 3 an hour = 1,260 leads", goalFrom({ people: 5, hoursPerDay: 4, days: 21, perHour: 3 }), 1260);
 is("the axis: 100 for a day, rounded up beyond", [axisMax(37, 100), axisMax(130, 100), axisMax(7)], [100, 200, 10]);
+// Sean (Dec 2026): a day in fives, "we might cap out at 25-30 appts in a single day".
+is("a day's axis: 0 to 30 in fives", dayScale(7), { top: 30, ticks: [0, 5, 10, 15, 20, 25, 30] });
+is("…on up in fives as the day grows", dayScale(33).top, 35);
+is("…in tens past 60", dayScale(64), { top: 70, ticks: [0, 10, 20, 30, 40, 50, 60, 70] });
 
 if (failures) {
   console.error(`\n${failures} check(s) failed.`);
