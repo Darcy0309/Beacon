@@ -527,8 +527,10 @@ export async function importLeadsCsv(prevState, formData) {
       if (source.appointment || source.invalidAppt) {
         // The old system clears an invalid appointment's set date (Sean, Nov 2026): then the nearest it
         // keeps, the appointment's own date, else the day the lead was developed; the import's day last.
+        // A valid one with no set date: the day the lead was developed, not the import's (Sean, Dec 2026:
+        // Projects' Appointments Set counted a whole imported project's in the month it was loaded).
         const setDay = source.history?.set_at
-          ?? (source.invalidAppt ? source.appointment?.appt_date ?? source.history?.developed_at : null);
+          ?? (source.invalidAppt ? source.appointment?.appt_date : null) ?? source.history?.developed_at;
         const setAt = dayAt(setDay) ?? now;
         appointmentRows.push({
           lead_id: row.id,

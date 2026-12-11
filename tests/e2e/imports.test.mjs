@@ -13,7 +13,7 @@
  *
  *   node tests/e2e/imports.test.mjs
  */
-import { mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { check, finish, section, until } from "../support/assert.mjs";
@@ -85,7 +85,9 @@ writeFileSync(historyFile, ["Company,Phone,Call Result Appt,Date Developed,Devel
   `"${TAG} Hist E",435-867-4773,-$Appointment,5/4/2025,Sean Fitzgerald,,,`,
   `"${TAG} Hist F",801-265-8089,-$Survey Appointment,5/5/2025,Sean Fitzgerald,,Rachel Colestock,6/12/2025`,
   // An invalid one with its appointment's time: found invalid then (the old system doesn't keep when).
-  `"${TAG} Hist G",801-265-8090,-$Appointment,5/6/2025,Sean Fitzgerald,,Rachel Colestock,6/13/2025,2:30 PM`].join("\n"));
+  `"${TAG} Hist G",801-265-8090,-$Appointment,5/6/2025,Sean Fitzgerald,,Rachel Colestock,6/13/2025,2:30 PM`,
+  // A valid one with no set date (Sean, Dec 2026): set the day the lead was developed, not the day it was imported.
+  `"${TAG} Hist H",801-265-8091,Appointment,5/7/2025,Sean Fitzgerald,,Rachel Colestock,6/20/2025`].join("\n"));
 const developed = (name) => sql(`select coalesce((promoted_at at time zone public.business_tz())::date::text, '') || '|' || coalesce(dbdv_user_id::text, '')
   from public.leads where company_name = ${lit(`${TAG} ${name}`)}`);
 
@@ -313,7 +315,7 @@ try {
   section("The old system's dates and managers");
   await chooseFile(admin, historyFile, apptProject);
   await admin.click("button[type=submit]", "Import leads");
-  check("an old list imports", /Imported 7 of 7/.test((await admin.waitToast(/Imported 7 of 7/, 15000)) ?? ""));
+  check("an old list imports", /Imported 8 of 8/.test((await admin.waitToast(/Imported 8 of 8/, 15000)) ?? ""));
   const notes = sql(`select l.client_note || '|' || coalesce(n.notes, '') from public.leads l left join public.lead_notes n on n.lead_id = l.id where l.company_name = ${lit(`${TAG} Hist A`)}`);
   check("NotesClient is its client notes, NotesDMC its internal ones", notes === `${LONG_NOTE}|ask for the owner`, notes.slice(0, 80));
   const histA = Number(sql(`select id from public.leads where company_name = ${lit(`${TAG} Hist A`)}`));
@@ -327,6 +329,9 @@ try {
   const invalid = sql(`select (a.appt_create_date at time zone public.business_tz())::date || '|' || (a.invalid_at is not null) || '|' || s.name || '|' || coalesce(a.user_id::text, '')
     from public.appointments a join public.appointment_statuses s on s.id = a.status_id join public.leads l on l.id = a.lead_id where l.company_name = ${lit(`${TAG} Hist C`)}`);
   check("an invalid appointment comes in invalid, its blank set date its appointment's, to whoever set it", invalid === "2025-06-10|true|Invalid|4", invalid);
+  const noSetDay = sql(`select (a.appt_create_date at time zone public.business_tz())::date || '|' || (a.invalid_at is not null)
+    from public.appointments a join public.leads l on l.id = a.lead_id where l.company_name = ${lit(`${TAG} Hist H`)}`);
+  check("a valid appointment with no set date: set the day the lead was developed, not the import's", noSetDay === "2025-05-07|false", noSetDay);
   check("a manager who isn't ours: the date kept, no one named", developed("Hist B") === "2025-05-01|", developed("Hist B"));
   check("…and the import says who", Boolean(await until(async () => /manager the system doesn't have[\s\S]*Nobody Known/i.test((await admin.toasts()) ?? ""), { timeout: 8000 })), await admin.toasts());
   const resultOf = (name) => sql(`select coalesce(r.name, '') || '|' || (select count(*) from public.appointments a where a.lead_id = l.id)
@@ -340,6 +345,25 @@ try {
     join public.leads l on l.id = a.lead_id where l.company_name = ${lit(`${TAG} ${name}`)}`);
   check("found invalid on its appointment's date and time (the old system doesn't keep when)", invalidAt("Hist G") === "2025-06-13 14:30", invalidAt("Hist G"));
   check("…its date alone, without a time", (invalidAt("Hist F") ?? "").startsWith("2025-06-12"), invalidAt("Hist F"));
+
+  section("Appointments imported before, dated the import's day (Dec 2026)");
+  {
+    // As an import made them: the appointment's set date the lead's import date, to the instant.
+    const at = "2026-11-20 15:04:05.123+00";
+    const lead = (name, qa) => Number(sql(`insert into public.leads (company_name, project_id, stage, import_date, qa_date_appt, qa_date_dbdv)
+      values (${lit(`${TAG} ${name}`)}, ${apptProject}, 'appt', '${at}', ${qa ? `'${qa}'` : "null"}, '2025-01-10') returning id`));
+    const [old, devOnly, later] = [lead("Repair Old", "2025-02-03"), lead("Repair Dev", null), lead("Repair Later", "2025-02-03")];
+    sql(`insert into public.appointments (lead_id, project_id, set_project_id, appt_date, appt_create_date) values
+      (${old}, ${apptProject}, ${apptProject}, '2025-02-20', '${at}'), (${devOnly}, ${apptProject}, ${apptProject}, '2025-02-21', '${at}'),
+      (${later}, ${apptProject}, ${apptProject}, '2026-12-01', '2026-11-28 18:00+00')`);
+    const repair = readFileSync(new URL("../../supabase/migrations/20270507100000_imported_appts_set_date.sql", import.meta.url), "utf8");
+    sql(repair);
+    sql(repair);
+    const setOn = (id) => sql(`select (appt_create_date at time zone public.business_tz())::date from public.appointments where lead_id = ${id}`);
+    check("put right: the old system's appointment set date", setOn(old) === "2025-02-03", setOn(old));
+    check("…else the day the lead was developed", setOn(devOnly) === "2025-01-10", setOn(devOnly));
+    check("one set after the import is left as it was", setOn(later) === "2026-11-28", setOn(later));
+  }
 
   section("Carriers against the Insurance Companies list (Nov 2026)");
   // Sean: "if whatever is in the old system's carrier fields isn't a similar match to the master list, it just imports blank".
