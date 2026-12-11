@@ -105,6 +105,9 @@ try {
   check("…and emailed: the administrators and the manager who set it", Boolean(await until(() => (updateMail("admin@beacon.test") && updateMail("sean@beacon.test")) || null, { timeout: 15000 })),
     JSON.stringify(mail.messages.map((m) => m.to)));
   check("…the administrators and the manager who set it are told", sql(`select count(distinct user_id) from public.notifications where link = '/leads/${L1}?tab=updates' and title like 'Appointment update: Valid-Quoting%' and user_id in (${ADMIN}, ${SEAN})`) === "2");
+  // Sean (Dec 2026): the client after the business, "so we know who it's for".
+  const subject = sql(`select title from public.notifications where link = '/leads/${L1}?tab=updates' and title like 'Appointment update: Valid-Quoting%' limit 1`);
+  check("…the business, then the client", subject.endsWith(` - ${TAG} Insurance`), subject);
   check("…and the row shows it", Boolean(await when(client, `/Valid-Quoting/.test(document.querySelector('[data-client-appt="${A1}"]')?.innerText ?? '') && /\\$25,000/.test(document.querySelector('[data-client-appt="${A1}"]')?.innerText ?? '')`)));
 
   section("Sold Account: each line's premium and carrier, and the total");

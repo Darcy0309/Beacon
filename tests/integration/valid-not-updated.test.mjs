@@ -45,6 +45,9 @@ try {
     from public.appointment_updates where appointment_id = ${recent}`).startsWith("no_status|Not updated by the due date, "),
     sql(`select concat_ws('|', previous_status, note, coalesce(created_by::text, 'system')) from public.appointment_updates where appointment_id = ${recent}`));
   check("…the Sales Rep told of the recent one, not the old one", told() === 1, `${told()} notifications`);
+  // Sean (Dec 2026): "list the name of the client after the name of the business so we know who it's for".
+  const subject = sql(`select title from public.notifications where user_id = ${MIKE} and title like ${lit(`Not updated by the due date · ${TAG}%`)} limit 1`);
+  check("…the business, then the client", subject.endsWith(` - ${TAG} Co`), subject);
   check("…shown as Valid-Not Updated", sql(`select public.appointment_update_label('valid_not_updated')`) === "Valid-Not Updated");
 
   section("Left alone");

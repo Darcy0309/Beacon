@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 74 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 75 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -6161,3 +6161,47 @@ end $$;
 
 revoke all on function public.update_appointment_status(bigint, text, text, numeric, jsonb, date) from public, anon;
 grant execute on function public.update_appointment_status(bigint, text, text, numeric, jsonb, date) to authenticated;
+
+-- ==============================================================================================================
+-- 20270503100000_update_subject_client.sql
+-- ==============================================================================================================
+
+-- Appointment update notices name the client after the business (Sean, Dec 2026: "can you have the subject line list
+-- the name of the client after the name of the business so we know who it's for? This one would be Elite Group -
+-- Dark Insurance").
+--
+--   mark_appointments_not_updated()   "Not updated by the due date · Elite Group, Inc. - Dark Insurance Agency"
+--   update_appointment_status()       "Appointment update: Sold Account · Elite Group, Inc. - Dark Insurance Agency"
+--
+-- Safe to run again.
+
+do $$
+declare
+  def text;
+  fn  regprocedure;
+  a   text := 'coalesce(r.company_name, ''an appointment''), 160)';
+  b   text := 'coalesce(l.company_name, ''an appointment''), 160)';
+begin
+  select pg_get_functiondef('public.mark_appointments_not_updated()'::regprocedure) into def;
+  if position('from public.companies c where c.id = r.company_id' in def) = 0 then
+    if position(a in def) = 0 then
+      raise warning 'update subject: mark_appointments_not_updated() not as expected; its subject stays as it was';
+    else
+      execute replace(def, a, 'coalesce(r.company_name, ''an appointment'')'
+        || ' || coalesce('' - '' || (select c.name from public.companies c where c.id = r.company_id), ''''), 160)');
+    end if;
+  end if;
+
+  -- With the date closed (20270502100000), or before it.
+  fn := coalesce(to_regprocedure('public.update_appointment_status(bigint,text,text,numeric,jsonb,date)'),
+                 to_regprocedure('public.update_appointment_status(bigint,text,text,numeric,jsonb)'));
+  select pg_get_functiondef(fn) into def;
+  if position('from public.companies c where c.id = v_company' in def) = 0 then
+    if position(b in def) = 0 then
+      raise warning 'update subject: update_appointment_status() not as expected; its subject stays as it was';
+    else
+      execute replace(def, b, 'coalesce(l.company_name, ''an appointment'')'
+        || ' || coalesce('' - '' || (select c.name from public.companies c where c.id = v_company), ''''), 160)');
+    end if;
+  end if;
+end $$;
