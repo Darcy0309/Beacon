@@ -2,7 +2,7 @@
  * A client's Reports (Sean, Dec 2026): leads counted in the month they were developed (the old template's
  * QA_DATE_DBDV, else when developed here), not the month their project was imported; no client rating tile;
  * Top Business Classes, their leads by 2-digit SIC group, beside Appointment Outcomes; Show Rate held out of the
- * appointments already past, none still ahead.
+ * appointments already past, none still ahead. Projects' Active Campaigns tile: a client's active projects by kind.
  *
  *   npm run test:e2e
  */
@@ -15,6 +15,10 @@ const company = sql("select company_id from public.users where email = 'client@b
 const appt = sql("select id from public.project_types where code = 'APPT'");
 const P = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, state)
   values (${lit(`${TAG} Appts`)}, ${company}, ${appt}, 1, 'AZ') returning id`));
+// A lead (DB dev) project of theirs too, for Active Campaigns by kind.
+const dbdv = sql("select id from public.project_types where code = 'DBDV'");
+const Q = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, state)
+  values (${lit(`${TAG} DB Dev`)}, ${company}, ${dbdv}, 1, 'AZ') returning id`));
 const ym = (months) => sql(`select to_char((now() at time zone public.business_tz()) - interval '${months} months', 'YYYY-MM')`);
 const months = () => Object.fromEntries(JSON.parse(sql("select (public.report_stats())->>'months'")).map((m) => [m.key, m.leads]));
 const before = months();
@@ -63,11 +67,20 @@ try {
   const sic = await page.ev("document.querySelector('[data-sic-groups]').innerText");
   check("Top Business Classes: leads by 2-digit SIC group, named", /top business classes/i.test(sic) && /17 · Special Trade Contractors/i.test(sic)
     && /64 · Insurance Agents & Brokers/i.test(sic), sic);
+
+  section("Projects: Active Campaigns by kind");
+  await page.go("/projects", 3000);
+  const tile = await until(() => page.ev(`(() => { const n = document.querySelector('[data-active-by-type]'); if (!n) return null;
+    let t = n; while (t.parentElement && !(t.querySelector('[data-tile-value]') && /by kind/i.test(t.innerText))) t = t.parentElement;
+    return { note: n.innerText, text: t.innerText }; })()`), { timeout: 25000 });
+  const [, appt, db] = /(\d+) appt · (\d+) DB dev/.exec(tile?.note ?? "") ?? [];
+  check("the appt and DB dev projects counted under the total, both of theirs among them", Number(appt) >= 1 && Number(db) >= 1, tile?.note);
+  check("…a bar each, named", /Appts/i.test(tile?.text ?? "") && /DB Dev/i.test(tile?.text ?? "") && /Active projects by kind/i.test(tile?.text ?? ""), tile?.text);
 } finally {
   browser.close();
   sql(`delete from public.appointments where lead_id in (select id from public.leads where company_name like ${lit(`${TAG}%`)})`);
   sql(`delete from public.leads where company_name like ${lit(`${TAG}%`)}`);
-  sql(`delete from public.projects where id = ${P}`);
+  sql(`delete from public.projects where id in (${P}, ${Q})`);
 }
 
 finish("client-reports");

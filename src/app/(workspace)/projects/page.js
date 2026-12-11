@@ -107,11 +107,23 @@ export default async function ProjectsPage({ searchParams }) {
   const setWhen = setKey === "all" ? "all time" : setRange ? formatRange(setRange.from, setRange.to) : setKey === "year" ? "this year" : "this month";
   const setParams = otherParams(sp, "ap", "af", "at");
 
+  // A client's active campaigns by kind (Sean, Dec 2026: "7 total active projects… but only 1 bar"): its appointment
+  // projects and its lead (DB dev) projects, each counted under the total and a bar of its own.
+  const activeAppt = activeProjects.filter((p) => p.type === "APPT").length;
+  const activeDbdv = activeProjects.filter((p) => p.type === "DBDV").length;
+
   const tiles = [
-    { label: "Active Campaigns", value: String(active), note: `${projects.length} total${whose ? ` · ${whose}` : ""}`,
-      icon: FolderKanban, accent: "var(--neon-cyan)",
-      series: statuses.map(([, n]) => n), seriesLabels: statuses.map(([k]) => short(k)), seriesTitles: statuses.map(([k]) => k),
-      seriesCaption: "Projects by status" },
+    client
+      ? { label: "Active Campaigns", value: String(active),
+          note: <span data-active-by-type>{activeAppt.toLocaleString()} appt · {activeDbdv.toLocaleString()} DB dev</span>,
+          icon: FolderKanban, accent: "var(--neon-cyan)",
+          series: [activeAppt, activeDbdv], seriesLabels: ["Appts", "DB Dev"],
+          seriesTitles: ["Active appointment projects", "Active database development (lead) projects"],
+          seriesCaption: "Active projects by kind" }
+      : { label: "Active Campaigns", value: String(active), note: `${projects.length} total${whose ? ` · ${whose}` : ""}`,
+          icon: FolderKanban, accent: "var(--neon-cyan)",
+          series: statuses.map(([, n]) => n), seriesLabels: statuses.map(([k]) => short(k)), seriesTitles: statuses.map(([k]) => k),
+          seriesCaption: "Projects by status" },
     { label: "Leads Across Campaigns", value: viableLeads.toLocaleString(),
       note: `viable, still to work${whose ? ` · ${whose}` : ""}`,
       icon: Target, accent: "var(--neon-emerald)",
