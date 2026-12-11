@@ -37,6 +37,14 @@ check("dates are written as the lists write them", at("Ultimate XDate") === "3/1
 check("the call result is where the lead stands now; the other column keeps what it had", at("Call Result Appt") === "Appointment-Phone" && at("Call Result DBDV") === "Lead");
 check("…on a DB dev project, the other way round", exportCells({ ...row, result: { name: "Viable-CallBack", project_type: "DBDV" } })[EXPORT_HEADERS.indexOf("Call Result DBDV")] === "Viable-CallBack");
 check("the SIC description, the notes for the client and the internal ones", at("SIC Description") === "Car washes" && at("Notes") === lead.client_note && at("Internal Notes") === row.note);
+// When developed and set (Sean, Dec 2026), as the day it was where the business is; the old system's QA dates as written.
+const dated = (lead, appointment) => exportCells({ lead: { company_name: "Dated Co", ...lead }, appointment, timeZone: "America/Phoenix" });
+const dev = (cells) => [cells[EXPORT_HEADERS.indexOf("Lead Developed Date")], cells[EXPORT_HEADERS.indexOf("Appt Set Date")]].join("|");
+check("Lead Developed Date and Appt Set Date: developed and set here, on Arizona's day (late evening is still that day)",
+  dev(dated({ promoted_at: "2026-12-04T05:30:00+00:00" }, { appt_create_date: "2026-12-05T19:00:00+00:00" })) === "12/3/2026|12/5/2026",
+  dev(dated({ promoted_at: "2026-12-04T05:30:00+00:00" }, { appt_create_date: "2026-12-05T19:00:00+00:00" })));
+check("…else the old system's QA dates, the day as written", dev(dated({ qa_date_dbdv: "2025-03-14T00:00:00+00:00", qa_date_appt: "2025-04-02T00:00:00+00:00" })) === "3/14/2025|4/2/2025",
+  dev(dated({ qa_date_dbdv: "2025-03-14T00:00:00+00:00", qa_date_appt: "2025-04-02T00:00:00+00:00" })));
 check("a lead with nothing else is its company and blanks", exportCells({ lead: { company_name: "Bare Co" } }).filter(Boolean).join("|") === "Bare Co");
 
 is("a value with a comma, a quote or a new line is quoted", [csvCell("a,b"), csvCell('say "hi"'), csvCell("one\ntwo"), csvCell("plain"), csvCell(null), csvCell(0)], ['"a,b"', '"say ""hi"""', '"one\ntwo"', "plain", "", "0"]);

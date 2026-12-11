@@ -14,6 +14,14 @@ const usDate = (d) => {
   return m ? `${Number(m[2])}/${Number(m[3])}/${m[1]}` : "";
 };
 
+/** A moment (an ISO timestamp) as the day it was where the business is: 12/3/2026. Blank for none. */
+const usDay = (at, timeZone) => {
+  if (!at) return "";
+  if (!timeZone) return usDate(at);
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone, month: "numeric", day: "numeric", year: "numeric" });
+};
+
 /**
  * The appointment a lead has now: the latest made that has not been marked
  * invalid, as its lead sheet shows. Null for none.
@@ -29,7 +37,7 @@ export function currentAppointment(appointments) {
 const resultOf = (r, type, kept) => (r.result?.project_type === type ? r.result.name : null) ?? kept;
 
 // Each of the template's headings, and where its value comes from.
-// `r`: { lead, insurance, note, appointment, result: { name, project_type }, sicDescription }.
+// `r`: { lead, insurance, note, appointment, result: { name, project_type }, sicDescription, timeZone (the business's) }.
 const TEMPLATE_VALUES = {
   "Company": (r) => r.lead.company_name,
   "Contact": (r) => r.lead.contact_name,
@@ -113,6 +121,10 @@ const TEMPLATE_VALUES = {
   "Call Result Appt": (r) => resultOf(r, "APPT", r.lead.call_result_appt),
   "Appointment Date": (r) => usDate(r.appointment?.appt_date),
   "Appointment Time": (r) => r.appointment?.appt_time,
+  // When it was developed (here, or the old system's QA_DATE_DBDV) and its appointment set, read back by the import.
+  // (The QA dates are days, kept as midnight UTC: read as written, not moved to the business's clock.)
+  "Lead Developed Date": (r) => (r.lead.promoted_at ? usDay(r.lead.promoted_at, r.timeZone) : usDate(r.lead.qa_date_dbdv)),
+  "Appt Set Date": (r) => (r.appointment?.appt_create_date ? usDay(r.appointment.appt_create_date, r.timeZone) : usDate(r.lead.qa_date_appt)),
   "Notes": (r) => r.lead.client_note,
   "Internal Notes": (r) => r.note,
 };

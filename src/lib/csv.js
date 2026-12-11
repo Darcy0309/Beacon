@@ -208,6 +208,9 @@ export const TEMPLATE_HEADERS = [
   "Vision XDate", "Vision Provider", "Prof Liab XDate", "Prof Liab Carrier", "DO XDate", "DO Carrier",
   "EO XDate", "EO Carrier", "Agency Name", "Years With Agency",
   "Call Result DBDV", "Call Result Appt", "Appointment Date", "Appointment Time",
+  // When the lead was developed and its appointment set (Sean, Dec 2026: the old template's QA_DATE_DBDV and
+  // QA_DATE_APPT, which the new one had no columns for, so a reload lost them).
+  "Lead Developed Date", "Appt Set Date",
   "Notes", "Internal Notes",
 ];
 
@@ -743,6 +746,11 @@ export function rowsToImport(csvRows, aliases = {}) {
     // …and QA_DATE_DBDV is when the lead was created too: the old system leaves LEADDATE empty (Sean, Nov 2026).
     if (lead.qa_date_dbdv && !lead.lead_date) lead.lead_date = lead.qa_date_dbdv;
     if (lead.qa_date_appt) history.set_at = lead.qa_date_appt;
+    // The new template's Lead Developed Date and Appt Set Date are the old one's QA dates (Sean, Dec 2026): kept on the
+    // lead as those, and the developed day its date created when none is given, as QA_DATE_DBDV is.
+    if (history.developed_at && !lead.qa_date_dbdv) lead.qa_date_dbdv = history.developed_at;
+    if (history.developed_at && !lead.lead_date) lead.lead_date = history.developed_at;
+    if (history.set_at && !lead.qa_date_appt) lead.qa_date_appt = history.set_at;
     if (lead.state) {
       const code = normalizeState(lead.state);
       // Drop an unrecognised state rather than storing a wrong one; the column

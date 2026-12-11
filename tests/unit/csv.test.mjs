@@ -162,6 +162,13 @@ check("the template has Drivers and XMOD after Autos, before Sales Volume",
   check("…left empty (as the old system leaves it): QA_DATE_DBDV is when the lead was created", created[0]?.lead.lead_date === "2025-03-14" && created[1]?.lead.lead_date === "2023-08-17",
     JSON.stringify(created.map((r) => r.lead.lead_date)));
   check("…the QA dates kept on the lead too", old[0]?.lead.qa_date_dbdv === "2025-03-14" && old[0]?.lead.qa_date_appt === "2025-04-02");
+  // The new template's own columns for them (Sean, Dec 2026: a reload in the new template lost the developed dates).
+  const fresh = rowsToImport([["Company", "Lead Developed Date", "Appt Set Date"], ["New Template Co", "3/14/2025", "4/2/2025"], ["Lead Only Co", "6/1/2024", ""]]).rows;
+  check("the new template's Lead Developed Date and Appt Set Date: the dates developed and set",
+    JSON.stringify(fresh[0]?.history) === JSON.stringify({ developed_at: "2025-03-14", set_at: "2025-04-02" }), JSON.stringify(fresh[0]?.history));
+  check("…kept on the lead as the old template's QA dates, the developed day its date created",
+    fresh[0]?.lead.qa_date_dbdv === "2025-03-14" && fresh[0]?.lead.qa_date_appt === "2025-04-02" && fresh[0]?.lead.lead_date === "2025-03-14"
+      && fresh[1]?.lead.qa_date_dbdv === "2024-06-01" && !fresh[1]?.lead.qa_date_appt, JSON.stringify(fresh.map((r) => r.lead)));
   check("other spellings: Developed By, Date Set, Appt Setter", mapAllHeaders(["Developed By", "Date Set", "Appt Setter", "Lead Developed Date"]).map((t) => t?.column).join(",") === "developed_by,set_at,set_by,developed_at");
   const who = staffMatcher([{ id: 2, first_name: "Sean", last_name: "Fitzgerald", email: "sean@beacon.test" }, { id: 3, first_name: "Mike", last_name: "Preston", email: "mike@x.test" },
     { id: 9, first_name: "Sam", last_name: "Fox" }, { id: 10, first_name: "Sara", last_name: "Fox" }]);

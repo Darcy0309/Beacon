@@ -26,16 +26,16 @@ const sic = sql("select code || '|' || description from public.sic_codes where d
 
 // The full lead: everything the template has a column for.
 const full = Number(sql(`insert into public.leads (company_name, contact_name, contact_title, phone, contact_mobile, email, website, address, city, state, zip, county,
-    sic_code, employees, ein, producer_name, list_source, client_note, contact2_name, call_result_dbdv, result_id, project_id)
+    sic_code, employees, ein, producer_name, list_source, client_note, contact2_name, call_result_dbdv, result_id, project_id, qa_date_dbdv)
   values (${lit(`${TAG} Parkview Car Wash, LLC`)}, 'Sean', 'Owner', '480-823-1986', '+1 714-401-2975', 'sean@parkview.example', 'parkviewwash.example', '16827 E Parkview Ave',
     'Fountain Hills', 'AZ', '85268', 'Maricopa', ${lit(sic[0])}, '14', '98-7654321', 'Jeff McDonald', 'IPA-CarWash', ${lit("Appt set with Sean.\nBring the loss runs.")}, 'Lee', 'Lead',
-    ${resultId("APPT", "Appointment-Phone")}, ${project}) returning id`));
+    ${resultId("APPT", "Appointment-Phone")}, ${project}, '2025-03-14') returning id`));
 sql(`insert into public.insurance_details (lead_id, ultimate_xdate, agency_name, agency_years, pkg_xdate, pkg_carrier, wc_xdate, wc_carrier)
   values (${full}, '2027-03-01', 'Garry Insurance', 5, '2027-03-01', 'Travelers', '2027-08-17', 'CopperPoint')`);
 sql(`insert into public.lead_notes (lead_id, notes) values (${full}, ${lit("-10/9/26 mike: left vm\n10/12/26 mike: set appt")})`);
 // An earlier appointment marked invalid, and the one it has now.
 sql(`insert into public.appointments (lead_id, project_id, appt_date, appt_time, appt_create_date, invalid_at) values (${full}, ${project}, '2026-11-02', '9:00 AM', now(), now())`);
-sql(`insert into public.appointments (lead_id, project_id, appt_date, appt_time, appt_create_date) values (${full}, ${project}, '2026-11-20', '2:30 PM', now() - interval '1 day')`);
+sql(`insert into public.appointments (lead_id, project_id, appt_date, appt_time, appt_create_date) values (${full}, ${project}, '2026-11-20', '2:30 PM', '2026-11-12 19:00+00')`);
 // More than one batch of plain names, and one on another project.
 sql(`insert into public.leads (company_name, project_id, result_id) select ${lit(`${TAG} Filler `)} || n, ${project}, ${resultId("APPT", "Lead-No Contact")} from generate_series(1, 1004) n`);
 sql(`insert into public.leads (company_name, project_id) values (${lit(`${TAG} Elsewhere Co`)}, ${other})`);
@@ -93,6 +93,8 @@ try {
     && at("Agency Name") === "Garry Insurance" && at("Years With Agency") === "5" && at("Auto XDate") === "");
   check("…the call result it has now, and the one it was promoted on", at("Call Result Appt") === "Appointment-Phone" && at("Call Result DBDV") === "Lead" && rows[2][rows[0].indexOf("Call Result Appt")] === "Lead-No Contact");
   check("…its current appointment, not the invalid one", at("Appointment Date") === "11/20/2026" && at("Appointment Time") === "2:30 PM");
+  check("…when it was developed and its appointment set (Sean, Dec 2026)", at("Lead Developed Date") === "3/14/2025" && at("Appt Set Date") === "11/12/2026",
+    `${at("Lead Developed Date")} ${at("Appt Set Date")}`);
   check("…the notes for the client and the internal ones", at("Notes") === "Appt set with Sean.\nBring the loss runs." && at("Internal Notes") === "'-10/9/26 mike: left vm\n10/12/26 mike: set appt");
   check("a value that would open as a formula is kept as text", at("Mobile Phone") === "'+1 714-401-2975");
 

@@ -9,6 +9,7 @@ import "server-only";
 import { csvLine, currentAppointment } from "@/lib/lead-export";
 import { campaignCells, campaignCsv } from "@/lib/campaign-csv";
 import { one } from "@/lib/server/query-helpers";
+import { getBusinessTimeZone } from "@/lib/server/business-day";
 
 // Leads read per request: no more than the database returns in one page.
 const BATCH = 1000;
@@ -18,7 +19,7 @@ export const LEAD_COLUMNS = `id, company_name, contact_name, contact_title, phon
   contact2_name, contact2_title, contact2_phone, contact2_mobile, contact2_email,
   address, city, state, zip, county, territory,
   sic_code, description, employees, autos, drivers, xmod, sales_volume, location, ein, years_in_business, estimated_annual_premium,
-  producer_name, list_source, call_result_dbdv, call_result_appt, client_note,
+  producer_name, list_source, call_result_dbdv, call_result_appt, client_note, promoted_at, qa_date_dbdv, qa_date_appt,
   contact_phone, employees_full_time, employees_part_time, subcontractors_pct, annual_payroll, auto_types, travel_radius, dot_number, cargo,
   location_ownership, building_age, building_stories, building_acres, claims_3yrs, professionals, covered_employees,
   result:call_results(name, project_type),
@@ -34,6 +35,8 @@ export const LEAD_COLUMNS = `id, company_name, contact_name, contact_title, phon
  */
 export async function leadsCsvResponse({ db, which, campaign, fileName, count, label = "leads-csv" }) {
   const layout = campaignCsv(campaign);
+  // The days developed and set, as they were where the business is.
+  const timeZone = await getBusinessTimeZone();
   // Its own answers only with a type (the column comes with the type's migration).
   const columns = campaign ? `${LEAD_COLUMNS}, custom` : LEAD_COLUMNS;
 
@@ -58,6 +61,7 @@ export async function leadsCsvResponse({ db, which, campaign, fileName, count, l
     note: one(lead.note)?.notes,
     appointment: currentAppointment(lead.appointments),
     sicDescription: lead.sic_code ? sic.get(lead.sic_code) : null,
+    timeZone,
   }));
 
   const first = await batch(0);
