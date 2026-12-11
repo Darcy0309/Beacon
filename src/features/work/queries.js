@@ -203,7 +203,7 @@ export async function getFollowUps({ projectId } = {}) {
   // With the project it was set on (else where it goes), its time zone, and when it was set (Sean, Oct 2026).
   let q = supabase
     .from("appointments")
-    .select(`id, appt_date, appt_time, qa_status, set_project_id, created_at,
+    .select(`id, appt_date, appt_time, qa_status, set_project_id, created_at, status:appointment_statuses(name),
       lead:leads(id, company_name, contact_name, phone, project_id),
       setOn:projects!appointments_set_project_id_fkey(id, name, timezone:timezones(name)),
       goesTo:projects!appointments_project_id_fkey(id, name, timezone:timezones(name))`)
@@ -216,7 +216,8 @@ export async function getFollowUps({ projectId } = {}) {
   if (projectId) q = q.eq("set_project_id", Number(projectId));
   const { data, error } = await q;
   if (error) throw error;
-  return (data ?? []).map((a) => {
+  // Marked Not Confirmed: called about, no longer one to confirm (Sean, Dec 2026).
+  return (data ?? []).filter((a) => a.status?.name !== "Not Confirmed").map((a) => {
     const project = a.setOn ?? a.goesTo;
     return {
     id: a.id,

@@ -63,6 +63,29 @@ try {
   check("…and only theirs", others === Number(sql(`select count(distinct p.id) from public.project_assignments a join public.projects p on p.id = a.project_id
     join public.companies c on c.id = p.company_id where a.ae_user_id = ${SEAN} and p.deleted_at is null and c.sales_rep_id = (select id from public.users where email = 'admin@beacon.test')`)), others);
 
+  section("Marked Not Confirmed");
+  // Sean (Dec 2026): "they stayed on my list of appointments to confirm? … remove them from the list like they do when
+  // they're marked confirmed, rescheduled, or invalid".
+  const followUp = () => sean.ev(`[...document.querySelectorAll('[data-list-row]')].some((x) => x.innerText.includes(${JSON.stringify(`${TAG} Desert Plumbing`)}))`);
+  // The "N to confirm" by the project on My Projects.
+  const toConfirm = async () => { await sean.go("/work", 4000);
+    return (await until(() => sean.ev(`(() => { const a = [...document.querySelectorAll('table a[href="/work/${DBDV}"]')].find((x) => x.closest('td')); return a ? a.closest('td').innerText : null; })()`)))?.match(/(\d+) to confirm/)?.[1] ?? "0"; };
+  const awaiting = async () => { await sean.go("/", 5000); return until(() => sean.ev(`document.querySelector('[data-awaiting]')?.textContent ?? ''`), { timeout: 8000 }); };
+  const waitingBefore = (await awaiting()).match(/\d+/)?.[0] ?? "0";
+  const before = await toConfirm();
+  check("to confirm to begin with: on the list, counted, a reminder", (await followUp()) && before === "1" && reminder() !== "", `${before} / ${reminder()}`);
+  sql(`update public.appointments set status_id = (select id from public.appointment_statuses where name = 'Not Confirmed') where id = ${APPT_ID}`);
+  const after = await toConfirm();
+  check("marked Not Confirmed: off My Projects' list to confirm", !(await followUp()));
+  check("…not counted on its project", after === "0", after);
+  check("…no reminder the day before", reminder() === "", reminder());
+  const waitingAfter = (await awaiting()).match(/\d+/)?.[0] ?? "0";
+  check("…nor awaiting confirmation on the dashboard", Number(waitingAfter) === Number(waitingBefore) - 1, `${waitingBefore} → ${waitingAfter}`);
+  const tomorrow = sql(`select count(*) from public.appointments a left join public.appointment_statuses s on s.id = a.status_id where a.id = ${APPT_ID}`);
+  sql(`update public.appointments set status_id = (select id from public.appointment_statuses where name = 'Scheduled') where id = ${APPT_ID}`);
+  const again = await toConfirm();
+  check("back to Scheduled: to confirm again, its reminder back", tomorrow === "1" && again === "1" && (await followUp()) && reminder() !== "", `${again} / ${reminder()}`);
+
   section("Moved, then confirmed");
   sql(`update public.appointments set appt_date = appt_date + 2 where id = ${APPT_ID}`);
   check("moved: the reminder moves with it", reminder() === sql(`select ('${DAY}'::date + 1)::text || ' 09:00'`), reminder());

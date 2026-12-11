@@ -462,6 +462,8 @@ export async function getMySchedule({ userId, from, to, today, timeZone, owner =
   const lead = mine ? "lead:leads!inner" : "lead:leads";
   const theirs = (q) => (mine ? q.in("lead.project_id", mine.length ? mine : [0])
     : everyone ? q : q.or(`follow_up_user_id.eq.${uid},and(follow_up_user_id.is.null,user_id.eq.${uid})`));
+  // Marked Not Confirmed: called about, no longer one awaiting confirmation (Sean, Dec 2026).
+  const notConfirmed = (await supabase.from("appointment_statuses").select("id").eq("name", "Not Confirmed").maybeSingle()).data?.id ?? null;
   const [appts, reminders, messages, awaiting] = await Promise.all([
     theirs(supabase
       .from("appointments")
@@ -499,6 +501,7 @@ export async function getMySchedule({ userId, from, to, today, timeZone, owner =
       .select(mine ? "id, lead:leads!inner(project_id)" : "id", { count: "exact", head: true }))
       .is("invalid_at", null)
       .is("confirmed_at", null)
+      .or(notConfirmed ? `status_id.is.null,status_id.neq.${notConfirmed}` : "id.gt.0")
       .gte("appt_date", today),
   ]);
   for (const r of [appts, reminders, messages, awaiting]) if (r.error) throw r.error;
