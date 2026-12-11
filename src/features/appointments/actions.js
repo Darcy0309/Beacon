@@ -10,6 +10,7 @@ import { flushOutbox } from "@/lib/server/outbox";
 import { createClient } from "@/lib/supabase/server";
 import { cross, schemas } from "@/lib/validate";
 import { STATUS_KEYS, parseAmount, soldLines } from "@/lib/appointment-updates";
+import { isIsoDate } from "@/lib/dates";
 
 export async function createAppointment(prevState, formData) {
   const { values, failed } = check(formData, schemas.appointment, cross.appointment);
@@ -129,6 +130,7 @@ export async function updateAppointmentStatus(prevState, formData) {
   if ((note ?? "").length > 2000) return fail("Keep the note under 2,000 characters", { note: "Under 2,000 characters" });
   let potential = null;
   let lines = null;
+  let closedOn = null;
   if (status === "valid_quoting") {
     potential = parseAmount(s(formData, "potential_premium"));
     if (Number.isNaN(potential)) return fail("Enter the potential premium as an amount", { potential_premium: "An amount, like 12,500" });
@@ -143,13 +145,18 @@ export async function updateAppointmentStatus(prevState, formData) {
     const sold = soldLines(boxes);
     if (sold.error) return fail(sold.error, { lines: sold.error });
     lines = sold.lines;
+    // The day it was sold (Sean, Dec 2026): not ahead of today; the database checks by the business's day.
+    closedOn = s(formData, "closed_on");
+    if (!closedOn || !isIsoDate(closedOn)) return fail("Enter the date the sale closed", { closed_on: "The day it was sold" });
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("update_appointment_status", {
-    p_appointment_id: id, p_status: status, p_note: note, p_potential_premium: potential, p_sold_lines: lines,
-  });
-  if (error) return fail(error);
+  const args = { p_appointment_id: id, p_status: status, p_note: note, p_potential_premium: potential, p_sold_lines: lines };
+  let { data, error } = await supabase.rpc("update_appointment_status", { ...args, p_closed_on: closedOn });
+  // Before the database takes the date closed (20270502100000_sale_date_closed.sql): the update without it.
+  if (error?.code === "PGRST202") ({ data, error } = await supabase.rpc("update_appointment_status", args));
+  if (error) return fail(/after today/i.test(error.message ?? "") ? "The date closed can't be after today" : error,
+    /after today/i.test(error.message ?? "") ? { closed_on: "Not after today" } : undefined);
   // Its emails (to the administrators and the manager who set it) go out at once, after the answer.
   const origin = await requestOrigin();
   after(async () => {

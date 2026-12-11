@@ -271,6 +271,19 @@ function shapeClientAppointment(r) {
 }
 
 /**
+ * Each sale's Date Closed (Sean, Dec 2026), on the rows that are sold: read from the appointments themselves, which
+ * the client may read. Nothing before the database has the column (20270502100000_sale_date_closed.sql).
+ */
+async function withSoldOn(supabase, rows) {
+  const ids = rows.filter((r) => r.update === "sold").map((r) => r.id);
+  if (!ids.length) return rows;
+  const { data, error } = await supabase.from("appointments").select("id, sold_on").in("id", ids.slice(0, 1000));
+  if (error) return rows;
+  const on = new Map((data ?? []).map((a) => [a.id, a.sold_on]));
+  return rows.map((r) => (on.get(r.id) ? { ...r, soldOn: on.get(r.id) } : r));
+}
+
+/**
  * Appointments as a client's list shows them (Sean, Oct 2026), by their day
  * from `from` to `to`: client_appointments(), which gives the manager's name
  * (a client cannot read the staff) and each one's update. `status`: only
@@ -282,7 +295,7 @@ export async function getClientAppointments({ from, to, projectId = null, status
     p_from: from, p_to: to, p_project_id: projectId ? Number(projectId) : null, p_status: status || null, p_company_id: companyId ? Number(companyId) : null,
   });
   if (error) throw error;
-  return (data ?? []).map(shapeClientAppointment);
+  return withSoldOn(supabase, (data ?? []).map(shapeClientAppointment));
 }
 
 /** A lead's appointments (newest first), as the client's list shows them: for its page. */
@@ -290,7 +303,7 @@ export async function getLeadAppointments(leadId) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("client_appointments", { p_from: "2000-01-01", p_to: "2100-01-01", p_lead_id: Number(leadId) });
   if (error) throw error;
-  return (data ?? []).map(shapeClientAppointment);
+  return withSoldOn(supabase, (data ?? []).map(shapeClientAppointment));
 }
 
 const UPDATE_COLUMNS = `id, appointment_id, lead_id, status, previous_status, note, potential_premium, sold_lines, total_premium, created_at,

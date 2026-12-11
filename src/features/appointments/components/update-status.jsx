@@ -12,7 +12,8 @@ import StampedTextarea from "@/components/shared/stamped-textarea";
 import SuggestInput from "@/components/shared/suggest-input";
 import { updateAppointmentStatus } from "@/features/appointments/actions";
 import { PICKABLE_STATUSES, SOLD_LINES, SYSTEM_STATUSES, money, parseAmount } from "@/lib/appointment-updates";
-import { formatIso } from "@/lib/dates";
+import { formatIso, todayIso } from "@/lib/dates";
+import DatePicker from "@/components/shared/date-picker";
 import { cn } from "@/lib/utils";
 
 const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: null };
@@ -59,6 +60,8 @@ export default function UpdateStatus({ appt, carriers, open: openProp, onOpenCha
     return t + (Number.isFinite(v) ? v : 0);
   }, 0);
   const setBox = (k, field, v) => setBoxes((b) => ({ ...b, [k]: { ...b[k], [field]: v } }));
+  // A sale already recorded keeps its day; a new one starts at today.
+  const closedOn = (appt.update === "sold" && (appt.soldOn ?? appt.updateAt?.slice(0, 10))) || todayIso();
   const when = `${formatIso(appt.date, "long")}${appt.apptTime ? ` at ${appt.apptTime}` : ""}`;
 
   return (
@@ -123,6 +126,13 @@ export default function UpdateStatus({ appt, carriers, open: openProp, onOpenCha
                   <strong className="tabular-nums">{money(total)}</strong>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">The total counts in your Sale Pipeline as Premium Written.</p>
+                {/* The day it was sold, not the day it's entered (Sean, Dec 2026: updates come months later, and the
+                    yearly graph should show when the sales were made). */}
+                <div className="mt-3 max-w-xs" data-closed-on>
+                  <Field label="Date closed" error={fe("closed_on")} hint="The day the sale was made. It goes in your Sale Pipeline in that month.">
+                    <DatePicker key={`${appt.id}-${open}`} name="closed_on" defaultValue={closedOn} max="today" invalid={invalid("closed_on")} aria-label="Date closed" display="numeric" />
+                  </Field>
+                </div>
                 {fe("lines") ? <p className="mt-1 text-xs text-destructive">{fe("lines")}</p> : null}
               </div>
             ) : null}

@@ -13,7 +13,7 @@
  *
  *   npm run test:e2e
  */
-import { check, finish, section, until } from "../support/assert.mjs";
+import { check, finish, section, sleep, until } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
 import { startMailCatcher } from "../support/smtp.mjs";
@@ -120,12 +120,27 @@ try {
   await client.fill('[data-line-premium="eo"]', "500");
   check("a carrier not on the list: said, and kept", Boolean(await when(client, `/kept as typed/.test(document.querySelector('[data-sold-line="auto"]')?.innerText ?? '')`)));
   check("the total adds up as they type", /\$12,500/.test(await client.ev("document.querySelector('[data-total-premium]')?.innerText ?? ''")));
+  // Sean (Dec 2026): sales are often updated months later; the Date Closed puts them in the month they were made.
+  const closedField = `[data-update-dialog="${A1}"] [data-closed-on] input[aria-label="Date closed"]`;
+  const shownClosed = await client.ev(`document.querySelector('${closedField}')?.value ?? null`);
+  const typed = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}/${iso.slice(0, 4)}`;
+  // Today as their computer has it (late in the evening, the business's tomorrow).
+  const theirToday = await client.ev("(() => { const d = new Date(); return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`; })()");
+  check("a Date Closed, today to begin with", shownClosed === theirToday, `${shownClosed} (want ${theirToday})`);
+  const closedOn = sql(`select ('${startMonth}'::date + 14)::text`);
+  await client.ev(`document.querySelector('${closedField}').focus()`);
+  await client.fill(closedField, typed(closedOn));
+  await client.key("Tab");
+  await sleep(200);
   await client.click("[data-save-update]", "Save");
   await until(() => sql(`select coalesce(client_result, '') from public.appointments where id = ${A1}`) === "sold" || null, { timeout: 10000 });
   check("saved: Sold Account, $12,500 written over three lines", sql(`select written_premium::int || ' ' || jsonb_array_length(sold_lines) from public.appointments where id = ${A1}`) === "12500 3");
   const carriers = sql(`select string_agg(l->>'line' || '=' || coalesce(l->>'carrier', 'none'), ',' order by l->>'line') from public.appointments a, jsonb_array_elements(a.sold_lines) l where a.id = ${A1}`);
   check("…each carrier as given: listed, typed, or none", carriers === `auto=${TAG} Smalltown Mutual,eo=none,liability=${carrier}`, carriers);
   check("…and the window closes", Boolean(await when(client, `!document.querySelector('[data-update-dialog="${A1}"]')`, 8000)));
+  check("…closed on the day given, kept with the update", sql(`select a.sold_on || '|' || (select u.closed_on from public.appointment_updates u where u.appointment_id = a.id order by u.id desc limit 1) from public.appointments a where a.id = ${A1}`) === `${closedOn}|${closedOn}`);
+  const inMonth = sql(`select m->>'written' from jsonb_array_elements(public.client_sales(${company}, null)->'months') m where m->>'key' = to_char('${closedOn}'::date, 'YYYY-MM')`);
+  check("…and the Sale Pipeline has it in the month it closed, not this one", Number(inMonth) === 12500, inMonth);
 
   // A second one: Invalid, said in time for the credit.
   await client.click(`[data-update-status="${A4}"]`);
