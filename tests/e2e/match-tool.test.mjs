@@ -64,9 +64,18 @@ try {
   check("…to export, as the old report's columns", csv[0]?.startsWith("Client Name,ProjectName,ProjectStatus,ProjectGoal,ActualLeads,LeadsOwed,%Complete,LeadMatches")
     && csv.some((l) => l.includes(`${TAG} DBDev,Active,10,0,10,0%,2,0,0`)), JSON.stringify(csv.slice(0, 2)));
 
+  // Sean (Dec 2026): "some of these project names are longer and you can't tell unless you hover over it".
+  const whole = (sel) => admin.ev(`(() => { const c = document.querySelector('[data-match-row="${P}"] ${sel}'); return c ? c.scrollWidth <= c.clientWidth + 1 && !getComputedStyle(c).textOverflow.includes("ellipsis") : null; })()`);
+  check("its client and project in full, not cut off", (await whole("[data-match-client]")) === true && (await whole("[data-match-project]")) === true);
+
   section("A project's matches");
   await admin.ev(`document.querySelector('[data-match-row="${P}"] [data-match-link]').click()`);
   check("its matches open", Boolean(await until(async () => (await admin.path()) === `/reports/matches/${P}` && admin.ev(`document.querySelectorAll('[data-match]').length === 2`), { timeout: 15000 })), await admin.url());
+  // Sean (Dec 2026): "so many different BTCs, I can't tell which project", and "what does the name mean?"
+  const found = await admin.ev(`[...document.querySelectorAll('[data-found-on]')].map((c) => ({ text: c.innerText, whole: c.scrollWidth <= c.clientWidth + 1, project: c.querySelector('a')?.textContent }))`);
+  check("found on: the project in full, its client under it", found?.length === 2 && found.every((f) => f.whole && f.project && f.project !== "—" && f.text.startsWith(f.project)), JSON.stringify(found));
+  const by = await admin.ev(`[...document.querySelectorAll('[data-matched-by]')].map((c) => c.textContent + "|" + c.title)`);
+  check("matched by: said plainly, with what it means", by?.length === 2 && by.every((b) => /^(Phone\|The same phone number|Name & area\|The same business name.*)$/.test(b)), JSON.stringify(by));
   // One button a month, twelve of them, whatever the year (Sean, Nov 2026); keyed by the month alone.
   const months = await admin.ev(`[...document.querySelectorAll('[data-match-month]')].map((b) => b.dataset.matchMonth)`);
   check("twelve month buttons, one a month, no year apart", months?.length === 12 && new Set(months).size === 12, JSON.stringify(months));

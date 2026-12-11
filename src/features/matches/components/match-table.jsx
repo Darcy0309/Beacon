@@ -138,11 +138,13 @@ export default function MatchTable({ rows, renewLabel }) {
           <tbody>
             {shown.map((r) => (
               <tr key={r.id} className="border-b border-[var(--panel-border)] last:border-0" data-match-row={r.id}>
-                <td className="max-w-48 truncate px-4 py-3.5" title={r.client ?? ""}>
+                {/* Whole, wrapped rather than cut off (Sean, Dec 2026: "you can't tell unless you hover over it"); long
+                    names with no spaces break where they must. */}
+                <td className="min-w-40 max-w-56 px-4 py-3.5 [overflow-wrap:anywhere]" data-match-client>
                   {r.client ?? "—"}
-                  {r.rep ? <span className="block truncate text-[0.7rem] text-muted-foreground">{r.rep}</span> : null}
+                  {r.rep ? <span className="block text-[0.7rem] text-muted-foreground">{r.rep}</span> : null}
                 </td>
-                <td className="max-w-64 truncate px-4 py-3.5 font-medium" title={r.project}><Link href={`/projects/${r.id}`} className="hover:text-primary">{r.project}</Link></td>
+                <td className="min-w-52 max-w-80 px-4 py-3.5 font-medium [overflow-wrap:anywhere]" data-match-project><Link href={`/projects/${r.id}`} className="hover:text-primary">{r.project}</Link></td>
                 <td className="px-4 py-3.5 text-right tabular-nums">{r.goal?.toLocaleString() ?? "—"}</td>
                 <td className="px-4 py-3.5 text-right tabular-nums">{r.leads.toLocaleString()}</td>
                 <td className={cn("px-4 py-3.5 text-right tabular-nums", r.owed < 0 && "text-emerald-500")}>{r.owed?.toLocaleString() ?? "—"}</td>

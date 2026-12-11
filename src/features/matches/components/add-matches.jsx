@@ -19,6 +19,12 @@ const LINES = [["pkg", "pkg_xdate", "pkg_carrier"], ["wc", "wc_xdate", "wc_carri
   ["prof", "prof_liab_xdate", "prof_liab_carrier"], ["do", "do_xdate", "do_carrier"], ["eo", "eo_xdate", "eo_carrier"], ["dental", "dental_xdate", "dental_provider"],
   ["vision", "vision_xdate", "vision_provider"], ["personal", "personal_lines_xdate", "personal_lines_carrier"], ["homeowner", "homeowner_xdate", "homeowner_carrier"],
   ["personal_auto", "personal_auto_xdate", "personal_auto_carrier"]];
+// How a name was found elsewhere (Sean, Dec 2026: "what does the name mean?").
+const MATCHED_BY = {
+  phone: { label: "Phone", hint: "The same phone number" },
+  name: { label: "Name & area", hint: "The same business name, in the same ZIP code or the same city and state" },
+};
+const MATCHED_BY_HINT = "How the name was found on the other list: the same phone number, or the same business name in the same ZIP code or city and state";
 const day = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : "—");
 
 /**
@@ -95,6 +101,8 @@ export default function AddMatches({ projectId, isDbdev, hasAppt, matches, today
             ? "Their renewal dates go on the Liability, Work comp and Auto (and any other) lines, brought round to their next time; the Ultimate X-date stays blank for the lead managers."
             : "Each goes to the appointment project as a lead, with its renewal dates and Ultimate X-date, to the appointment manager with the fewest names."}
           {" "}Matches count toward the lead goal, never as developed, and nobody is paid for them.
+          {" "}Matched by: <strong className="font-medium text-foreground">Phone</strong>, the same phone number;
+          {" "}<strong className="font-medium text-foreground">Name &amp; area</strong>, the same business name in the same ZIP code or city and state.
         </p>
       </div>
 
@@ -105,7 +113,7 @@ export default function AddMatches({ projectId, isDbdev, hasAppt, matches, today
               <TableHead>Business</TableHead>
               <TableHead>City, ST</TableHead>
               <TableHead>Phone</TableHead>
-              <TableHead>Matched by</TableHead>
+              <TableHead title={MATCHED_BY_HINT}>Matched by</TableHead>
               <TableHead>Found on</TableHead>
               <TableHead>Renewal</TableHead>
               <TableHead>Lines</TableHead>
@@ -117,9 +125,11 @@ export default function AddMatches({ projectId, isDbdev, hasAppt, matches, today
                 <TableCell className="font-medium"><Link href={`/leads/${m.lead_id}`} className="hover:text-primary">{m.company}</Link></TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground">{[m.city, m.state].filter(Boolean).join(", ") || "—"}</TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{m.phone || "—"}</TableCell>
-                <TableCell className="capitalize">{m.matched_by}</TableCell>
-                <TableCell className="max-w-56 truncate text-xs text-muted-foreground" title={`${m.source_client ?? ""} · ${m.source_project ?? ""}`}>
-                  <Link href={`/leads/${m.source_lead_id}`} className="hover:text-primary">{m.source_client ?? "—"} · {m.source_project}</Link>
+                <TableCell className="whitespace-nowrap" title={MATCHED_BY[m.matched_by]?.hint} data-matched-by>{MATCHED_BY[m.matched_by]?.label ?? m.matched_by}</TableCell>
+                {/* The project in full, its client under it (Sean, Dec 2026: "so many different BTCs, I can't tell"). */}
+                <TableCell className="min-w-56 max-w-96 text-xs [overflow-wrap:anywhere]" data-found-on>
+                  <Link href={`/leads/${m.source_lead_id}`} className="font-medium hover:text-primary">{m.source_project ?? "—"}</Link>
+                  {m.source_client ? <span className="block text-[0.7rem] text-muted-foreground">{m.source_client}</span> : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{day(m.renewal)}</TableCell>
                 <TableCell className="text-xs">
