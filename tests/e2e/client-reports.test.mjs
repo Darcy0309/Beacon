@@ -1,7 +1,8 @@
 /**
  * A client's Reports (Sean, Dec 2026): leads counted in the month they were developed (the old template's
  * QA_DATE_DBDV, else when developed here), not the month their project was imported; no client rating tile;
- * Top Business Classes, their leads by 2-digit SIC group, beside Appointment Outcomes.
+ * Top Business Classes, their leads by 2-digit SIC group, beside Appointment Outcomes; Show Rate held out of the
+ * appointments already past, none still ahead.
  *
  *   npm run test:e2e
  */
@@ -27,6 +28,17 @@ lead("New Co", "641100", { lead_date: "now()" });
 // A QA date on the 1st of a month, kept as midnight UTC, is still that month (the evening before in Arizona).
 lead("First Co", "1711", { qa_date_dbdv: `date_trunc('month', now() - interval '3 months')::date::timestamptz`, lead_date: "now()" });
 
+// Show Rate: two appointments past (one held), one held ahead.
+const stat = (k) => Number(sql(`select (public.report_stats())->>'${k}'`));
+const [held0, past0] = [stat("held"), stat("past")];
+const LEAD = sql(`select id from public.leads where company_name = ${lit(`${TAG} New Co`)}`);
+const status = (name) => sql(`select id from public.appointment_statuses where name = ${lit(name)}`);
+const other = sql("select id from public.appointment_statuses where name <> 'Held' order by id limit 1");
+sql(`insert into public.appointments (lead_id, project_id, set_project_id, appt_date, appt_time, qa_status, status_id) values
+  (${LEAD}, ${P}, ${P}, public.business_today() - 3, '10:00 AM', 'passed', ${status("Held")}),
+  (${LEAD}, ${P}, ${P}, public.business_today() - 2, '10:00 AM', 'passed', ${other}),
+  (${LEAD}, ${P}, ${P}, public.business_today() + 2, '10:00 AM', 'passed', ${status("Held")})`);
+
 const browser = await launchBrowser();
 try {
   section("Leads by the month they were developed");
@@ -37,17 +49,23 @@ try {
   check("developed here: 2 months ago", diff(ym(2)) === 1, JSON.stringify({ before, after }));
   check("only the one with neither falls in this month", diff(ym(0)) === 1, JSON.stringify({ before, after }));
 
+  section("Show Rate");
+  check("held out of the appointments already past: the one ahead not counted",
+    stat("held") - held0 === 1 && stat("past") - past0 === 2, `held ${held0} → ${stat("held")}, past ${past0} → ${stat("past")}`);
+
   section("The client's Reports page");
   const page = await (await browser.newContext({ as: "client@beacon.test" })).newPage();
   await page.go("/reports", 3000);
   const text = await until(() => page.ev("document.querySelector('[data-sic-groups]') && document.body.innerText"), { timeout: 25000 });
   check("no client rating tile", Boolean(text) && !/client rating/i.test(text));
-  check("Show Rate and Appointment Outcomes are still there", /show rate/i.test(text) && /appointment outcomes/i.test(text));
+  check("Show Rate, with what it is, and Appointment Outcomes are still there",
+    /show rate/i.test(text) && /% of valid appts you've been out on/i.test(text) && /appointment outcomes/i.test(text));
   const sic = await page.ev("document.querySelector('[data-sic-groups]').innerText");
   check("Top Business Classes: leads by 2-digit SIC group, named", /top business classes/i.test(sic) && /17 · Special Trade Contractors/i.test(sic)
     && /64 · Insurance Agents & Brokers/i.test(sic), sic);
 } finally {
   browser.close();
+  sql(`delete from public.appointments where lead_id in (select id from public.leads where company_name like ${lit(`${TAG}%`)})`);
   sql(`delete from public.leads where company_name like ${lit(`${TAG}%`)}`);
   sql(`delete from public.projects where id = ${P}`);
 }

@@ -78,7 +78,8 @@ export async function getReports() {
     leads,
     appts,
     projects: r?.projects ?? 0,
-    showRate: appts ? Math.round(((r?.held ?? 0) / appts) * 100) : 0,
+    // Held of the appointments already past, none still ahead (Sean, Dec 2026).
+    showRate: r?.past ? Math.round(((r?.held ?? 0) / r.past) * 100) : 0,
     conversion: leads ? Math.round((appts / leads) * 100) : 0,
     byStatus: r?.by_status ?? {},
     // The same by stage: { APPT: {name: n}, DBDV: {name: n} }.

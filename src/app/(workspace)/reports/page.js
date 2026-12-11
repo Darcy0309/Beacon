@@ -84,7 +84,7 @@ export default async function ReportsPage({ searchParams }) {
     { label: "Appointments Set", value: r.appts.toLocaleString(), note: `${r.conversion}% of leads`,
       icon: CalendarCheck, accent: "var(--neon-emerald)", series: r.months.map((m) => m.appts), seriesLabels: monthNames },
     // No client rating tile (Sean, Dec 2026): nobody rates anything.
-    { label: "Show Rate", value: `${r.showRate}%`, note: "appointments held",
+    { label: "Show Rate", value: `${r.showRate}%`, note: "% of valid appts you've been out on",
       icon: CheckCheck, accent: "var(--neon-violet)", series: r.months.map((m) => m.appts), seriesLabels: monthNames },
   ];
 
