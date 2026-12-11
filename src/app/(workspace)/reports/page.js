@@ -1,5 +1,5 @@
 import {
-  Target, CalendarCheck, Star, CheckCheck, BarChart3, Map, PieChart, Radio, UserCheck,
+  Target, CalendarCheck, CheckCheck, BarChart3, Map, PieChart, Radio, UserCheck, Building2,
 } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import StatTile from "@/components/shared/stat-tile";
@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import ReportChart from "@/components/shared/report-chart";
 import Tabs from "@/components/shared/tabs";
 import { monthBarTips } from "@/lib/chart-tips";
+import { sicGroupLabel } from "@/lib/sic";
 import { reportsView } from "@/features/dashboard/role-views";
 import { getReports } from "@/features/dashboard/queries";
 import { getReps, getMyWorkload } from "@/features/users/queries";
@@ -65,6 +66,7 @@ export default async function ReportsPage({ searchParams }) {
   ]);
 
   const maxState = Math.max(1, ...r.byState.map(([, n]) => n));
+  const maxSic = Math.max(1, ...r.bySicGroup.map(([, n]) => n));
   const repRows = reps ?? [];
   // The call results by stage, appointments first; a stage with no leads is left out.
   const stages = [["APPT", "Appts"], ["DBDV", "DB Dev"]].map(([code, label]) => {
@@ -81,9 +83,7 @@ export default async function ReportsPage({ searchParams }) {
       icon: Target, accent: "var(--neon-cyan)", series: r.months.map((m) => m.leads), seriesLabels: monthNames },
     { label: "Appointments Set", value: r.appts.toLocaleString(), note: `${r.conversion}% of leads`,
       icon: CalendarCheck, accent: "var(--neon-emerald)", series: r.months.map((m) => m.appts), seriesLabels: monthNames },
-    { label: "Avg. Client Rating", value: r.avgRating ? `${r.avgRating}/5` : "—", note: "client feedback",
-      // Each month's average rating; a month with none draws as zero.
-      icon: Star, accent: "var(--neon-amber)", series: r.months.map((m) => Number(m.rating) || 0), seriesLabels: monthNames },
+    // No client rating tile (Sean, Dec 2026): nobody rates anything.
     { label: "Show Rate", value: `${r.showRate}%`, note: "appointments held",
       icon: CheckCheck, accent: "var(--neon-violet)", series: r.months.map((m) => m.appts), seriesLabels: monthNames },
   ];
@@ -211,6 +211,20 @@ export default async function ReportsPage({ searchParams }) {
                 {Object.keys(r.apptByStatus).length === 0 && (
                   <p className="p-5 text-sm text-muted-foreground">No appointments yet.</p>
                 )}
+              </div>
+            </Card>
+          ) : null}
+
+          {/* The leads by 2-digit SIC group (Sean, Dec 2026), beside Appointment Outcomes. */}
+          {view.sicGroups ? (
+            <Card data-sic-groups>
+              <SectionHeader label="Top Business Classes" icon={Building2} />
+              <div className="space-y-2.5 p-4">
+                {r.bySicGroup.map(([group, count], i) => (
+                  <MetricBar key={group} label={sicGroupLabel(group)} value={count} max={maxSic}
+                    color={BAR_COLORS[i % BAR_COLORS.length]} />
+                ))}
+                {r.bySicGroup.length === 0 && <p className="text-sm text-muted-foreground">No SIC codes on these leads.</p>}
               </div>
             </Card>
           ) : null}

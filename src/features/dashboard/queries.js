@@ -73,7 +73,6 @@ export async function getReports() {
 
   const leads = r?.leads ?? 0;
   const appts = r?.appts ?? 0;
-  const ratings = r?.ratings ?? { count: 0, avg: 0 };
 
   return {
     leads,
@@ -81,14 +80,15 @@ export async function getReports() {
     projects: r?.projects ?? 0,
     showRate: appts ? Math.round(((r?.held ?? 0) / appts) * 100) : 0,
     conversion: leads ? Math.round((appts / leads) * 100) : 0,
-    avgRating: ratings.count ? Math.round(Number(ratings.avg) * 10) / 10 : 0,
     byStatus: r?.by_status ?? {},
     // The same by stage: { APPT: {name: n}, DBDV: {name: n} }.
     byResult: r?.by_result ?? {},
     // [[state, count], ...] — the top eight, busiest first.
     byState: r?.by_state ?? [],
+    // [[2-digit SIC group, count], ...] — the top eight, most first (Top Business Classes).
+    bySicGroup: r?.by_sic_group ?? [],
     apptByStatus: r?.appt_by_status ?? {},
-    // Six months, oldest first: { key: "2026-09", label: "Sep", leads, appts }.
+    // Six months, oldest first: { key: "2026-09", label: "Sep", leads, appts }; leads by the month developed.
     months: r?.months ?? [],
   };
 }

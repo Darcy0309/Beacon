@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Unit tests for reading a master list of SIC codes and descriptions. */
-import { bySicGroup, sicCode, sicKey, sicLookup, sicMatcher, sicPairsFromRows } from "../../src/lib/sic.js";
+import { bySicGroup, sicGroupLabel, sicCode, sicKey, sicLookup, sicMatcher, sicPairsFromRows } from "../../src/lib/sic.js";
 
 let failures = 0;
 const check = (label, cond, detail = "") => {
@@ -56,5 +56,10 @@ is("…nor is one not on the list", codeFor("Offices & Clinics of Doctors of Med
 is("6-digit codes counted by their 4-digit group; no code its own row",
   bySicGroup([{ code: "078101", count: 2 }, { code: "078102", count: 28 }, { code: "152100", count: 33 }, { code: "0781", count: 1 }, { code: null, count: 4 }, { code: "", count: 1 }]),
   [{ code: "0781", count: 31 }, { code: "1521", count: 33 }, { code: null, count: 5 }]);
+
+// Reports' Top Business Classes by 2-digit group (Sean, Dec 2026).
+is("a 2-digit group reads with its name", sicGroupLabel("17"), "17 · Special Trade Contractors");
+is("…and the agricultural ones keep their zero", sicGroupLabel("01"), "01 · Agricultural Production - Crops");
+is("…a group not in the manual reads as its number", sicGroupLabel("66"), "SIC 66");
 
 console.log("\nAll SIC checks passed.");

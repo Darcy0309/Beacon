@@ -35,7 +35,8 @@ export const REPORTS = {
   admin: { reps: true, states: true, outcomes: true, myPerformance: false },
   manager: { reps: true, states: true, outcomes: true, myPerformance: true },
   agent: { reps: true, states: true, outcomes: true, myPerformance: true },
-  client: { reps: false, states: true, outcomes: true, myPerformance: false },
+  // A client has no reps' card: Top Business Classes takes its place (Sean, Dec 2026).
+  client: { reps: false, states: true, outcomes: true, myPerformance: false, sicGroups: true },
 };
 
 export const dashboardView = (role) => DASHBOARD[role] ?? DASHBOARD.client;

@@ -131,3 +131,39 @@ export function bySicGroup(items) {
   }
   return [...out.values()];
 }
+
+/**
+ * The SIC major groups, by their 2 digits (Sean, Dec 2026: Reports' Top Business Classes). The groups are the US
+ * government's SIC Manual's; the names shortened to fit a row.
+ */
+export const SIC_GROUPS = {
+  "01": "Agricultural Production - Crops", "02": "Agricultural Production - Livestock", "07": "Agricultural Services",
+  "08": "Forestry", "09": "Fishing, Hunting & Trapping", "10": "Metal Mining", "12": "Coal Mining",
+  "13": "Oil & Gas Extraction", "14": "Nonmetallic Minerals Mining", "15": "General Building Contractors",
+  "16": "Heavy Construction", "17": "Special Trade Contractors", "20": "Food Products", "21": "Tobacco Products",
+  "22": "Textile Mill Products", "23": "Apparel & Textile Products", "24": "Lumber & Wood Products",
+  "25": "Furniture & Fixtures", "26": "Paper Products", "27": "Printing & Publishing", "28": "Chemical Products",
+  "29": "Petroleum Refining", "30": "Rubber & Plastic Products", "31": "Leather Products",
+  "32": "Stone, Clay, Glass & Concrete", "33": "Primary Metal Industries", "34": "Fabricated Metal Products",
+  "35": "Industrial Machinery & Equipment", "36": "Electronic & Electrical Equipment", "37": "Transportation Equipment",
+  "38": "Instruments & Related Products", "39": "Misc. Manufacturing", "40": "Railroad Transportation",
+  "41": "Local & Suburban Transit", "42": "Trucking & Warehousing", "43": "U.S. Postal Service",
+  "44": "Water Transportation", "45": "Air Transportation", "46": "Pipelines", "47": "Transportation Services",
+  "48": "Communications", "49": "Electric, Gas & Sanitary Services", "50": "Wholesale - Durable Goods",
+  "51": "Wholesale - Nondurable Goods", "52": "Building Materials & Garden Supply", "53": "General Merchandise Stores",
+  "54": "Food Stores", "55": "Auto Dealers & Service Stations", "56": "Apparel & Accessory Stores",
+  "57": "Furniture & Home Furnishings Stores", "58": "Eating & Drinking Places", "59": "Misc. Retail",
+  "60": "Banks & Depository Institutions", "61": "Credit Institutions", "62": "Security & Commodity Brokers",
+  "63": "Insurance Carriers", "64": "Insurance Agents & Brokers", "65": "Real Estate",
+  "67": "Holding & Investment Offices", "70": "Hotels & Lodging", "72": "Personal Services", "73": "Business Services",
+  "75": "Auto Repair & Services", "76": "Misc. Repair Services", "78": "Motion Pictures",
+  "79": "Amusement & Recreation", "80": "Health Services", "81": "Legal Services", "82": "Educational Services",
+  "83": "Social Services", "84": "Museums & Gardens", "86": "Membership Organizations",
+  "87": "Engineering & Management Services", "88": "Private Households", "89": "Misc. Services",
+  "91": "Executive & Legislative", "92": "Justice & Public Safety", "93": "Public Finance & Taxation",
+  "94": "Human Resource Programs", "95": "Environmental & Housing Programs", "96": "Economic Programs",
+  "97": "National Security", "99": "Nonclassifiable Establishments",
+};
+
+/** A 2-digit SIC group as Reports names it: "17 · Special Trade Contractors", or "SIC 66" for one not in the list. */
+export const sicGroupLabel = (group) => (SIC_GROUPS[group] ? `${group} · ${SIC_GROUPS[group]}` : `SIC ${group}`);
