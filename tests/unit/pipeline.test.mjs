@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import { NO_MANAGER, filterParams, personShort, pipelineCsv, pipelineMonths, readXdateFilters, sortPipeline, stale } from "../../src/lib/pipeline.js";
 
 // The address.
-const f = readXdateFilters({ project: "14,7,abc,14", managers: "5", months: "11,12,1,13", client: "3", rep: "x", type: "APPT" });
-assert.deepEqual(f, { projectIds: [14, 7], userIds: [5], months: [11, 12, 1], companyId: 3, repId: null, type: "APPT" });
-assert.equal(filterParams(f).toString(), "client=3&project=14%2C7&managers=5&months=11%2C12%2C1&type=APPT");
-assert.deepEqual(readXdateFilters({}), { projectIds: [], userIds: [], months: [], companyId: null, repId: null, type: null });
+const f = readXdateFilters({ project: "14,7,abc,14", managers: "5", months: "11,12,1,13", client: "3", rep: "x", type: "DBDV" });
+assert.deepEqual(f, { projectIds: [14, 7], userIds: [5], months: [11, 12, 1], companyId: 3, repId: null, repAll: false, status: null, type: "DBDV" });
+assert.equal(filterParams(f).toString(), "client=3&project=14%2C7&managers=5&months=11%2C12%2C1&type=DBDV");
+// Appointment projects to begin with (Sean, Dec 2026), left out of the address; both kinds are ?type=all.
+assert.deepEqual(readXdateFilters({}), { projectIds: [], userIds: [], months: [], companyId: null, repId: null, repAll: false, status: null, type: "APPT" });
+assert.equal(filterParams(readXdateFilters({})).toString(), "", "the default stays out of the address");
+assert.equal(readXdateFilters({ type: "nonsense" }).type, "APPT");
+const both = readXdateFilters({ type: "all" });
+assert.equal(both.type, null, "both kinds");
+assert.equal(filterParams(both).toString(), "type=all", "kept as all in the address");
 
 // The months, as they come up: the next three by default (Nov, Dec, Jan in October).
 assert.deepEqual(pipelineMonths([], "2026-10-22"), [11, 12, 1]);

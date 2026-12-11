@@ -37,10 +37,10 @@ export default async function XdatesReport({ searchParams }) {
   // keeps it to their projects; the client, Sales Rep and manager pickers, and the Pipeline Report, are ours.
   const me = await getCurrentUser();
   const isClient = me?.role === "client";
-  // No DB dev / appointments choice any more (Sean, Nov 2026): the renewals are the appointment projects' (`appt`);
-  // the Pipeline Report under them too (Sean, Dec 2026: "it's showing DBDev (lead) projects - it should only be showing
-  // Appt projects").
-  const raw = { ...readXdateFilters(sp), type: null };
+  // Appointment projects to begin with, the renewals and the Pipeline Report alike (Sean, Dec 2026: "default to Appt
+  // projects…we can change filter to include DBDev if we want"): ours can pick DB Dev or both; a client's are Appts.
+  const raw = readXdateFilters(sp);
+  if (isClient) raw.type = "APPT";
   const supabase = await createClient();
   const [options, mine, live] = await Promise.all([
     getLookups(),
@@ -66,15 +66,16 @@ export default async function XdatesReport({ searchParams }) {
   const counted = inCampaign ? { ...filters, projectIds: filters.projectIds.length ? filters.projectIds.filter((id) => inCampaign.includes(id)) : inCampaign } : filters;
   // None left: no project at all, not every one.
   if (inCampaign && !counted.projectIds.length) counted.projectIds = [0];
-  const appt = { ...counted, type: "APPT" };
+  // The filters the report counts by (the type as picked, Appts to begin with).
+  const shown = counted;
   const month = /^(0|[1-9]|1[0-2])$/.test(sp?.month ?? "") ? Number(sp.month) : null;
   const bucket = XDATE_BUCKETS[sp?.bucket] ? sp.bucket : null;
   const list = readListParams(sp);
 
   const todayP = getBusinessToday();
   const [data, names, today, tz, reps, managers, pipeline] = await Promise.all([
-    getXdatesFiltered(appt),
-    month === null ? null : getXdateMonthLeadsFiltered({ month, bucket, filters: appt, page: list.page, perPage: list.perPage }),
+    getXdatesFiltered(shown),
+    month === null ? null : getXdateMonthLeadsFiltered({ month, bucket, filters: shown, page: list.page, perPage: list.perPage }),
     todayP,
     getBusinessTimeZone(),
     isClient ? [] : getSalesReps(),
@@ -82,7 +83,7 @@ export default async function XdatesReport({ searchParams }) {
     // The Pipeline Report (Sean, Oct 2026): the filtered names by project and manager, for the months picked (the next three to begin with).
     isClient ? null : Promise.all([todayP, getBusinessTimeZone()]).then(([t, zone]) => {
       const months = pipelineMonths(filters.months, t);
-      return getPipelineReport({ filters: appt, months, timeZone: zone }).then((rows) => ({ rows, months }));
+      return getPipelineReport({ filters: shown, months, timeZone: zone }).then((rows) => ({ rows, months }));
     }),
   ]);
 
@@ -125,7 +126,7 @@ export default async function XdatesReport({ searchParams }) {
         <Card>
           <SectionHeader label="Renewals by Month" icon={CalendarSearch} action={<CampaignPicker campaign={campaign} clears={["month", "bucket", "page"]} />} />
           {/* A client's people: their projects and the renewal months (Sean, Nov 2026). */}
-          <XdateFilterBar filters={{ ...appt, projectIds: filters.projectIds, status: statusId ?? "all" }} showClient={!isClient} showManagers={!isClient} showType={false}
+          <XdateFilterBar filters={{ ...shown, projectIds: filters.projectIds, status: statusId ?? "all" }} showClient={!isClient} showManagers={!isClient} showType={!isClient}
             rep={isClient ? null : { value: filters.repId ? String(filters.repId) : "all", me: me?.id }}
             statuses={isClient ? null : options.projectStatuses}
             options={{ companies: options.companies, projects: ofStatus ? options.projects.filter((p) => ofStatus.includes(p.id)) : options.projects, reps, managers }} />

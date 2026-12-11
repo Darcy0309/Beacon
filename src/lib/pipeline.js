@@ -7,6 +7,9 @@
 
 export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const PROJECT_TYPES = [["DBDV", "DB Dev"], ["APPT", "Appts"]];
+/** The project type the pipeline starts on, and ?type=all for both. */
+export const DEFAULT_TYPE = "APPT";
+export const ALL_TYPES = "all";
 /** A manager whose last call on a project is longer ago than this (or never) is behind on it. */
 export const STALE_DAYS = 10;
 
@@ -34,7 +37,9 @@ export function readXdateFilters(sp) {
     repAll: sp?.rep === "all",
     // The projects' status: one, or "all" (X-Dates by Month starts on Active; Sean, Dec 2026).
     status: sp?.status === "all" ? "all" : id(sp?.status),
-    type: PROJECT_TYPES.some(([k]) => k === sp?.type) ? sp.type : null,
+    // Appointment projects to begin with (Sean, Dec 2026: "default to Appt projects…we can change filter to include
+    // DBDev if we want"); ?type=all, both.
+    type: sp?.type === ALL_TYPES ? null : PROJECT_TYPES.some(([k]) => k === sp?.type) ? sp.type : DEFAULT_TYPE,
   };
 }
 
@@ -48,7 +53,7 @@ export function filterParams(f) {
   if (f.repId) p.set("rep", String(f.repId));
   else if (f.repAll) p.set("rep", "all");
   if (f.status) p.set("status", String(f.status));
-  if (f.type) p.set("type", f.type);
+  if (f.type !== DEFAULT_TYPE) p.set("type", f.type ?? ALL_TYPES);
   return p;
 }
 

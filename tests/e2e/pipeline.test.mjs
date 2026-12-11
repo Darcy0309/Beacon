@@ -65,8 +65,9 @@ try {
   await admin.go(`/reports/x-dates?client=${company}`, 7000);
   await when(admin, "!!document.querySelector('[data-pipeline-report]')");
   const labels = await admin.ev("[...document.querySelectorAll('[data-xdate-filters] .eyebrow, [data-xdate-filters] button')].map((e) => e.textContent.trim()).join(' | ')");
-  // No DB dev / appointments choice (Sean, Nov 2026): X-Dates by Month is the appointment projects'.
-  check("Client, Sales Rep, Project, Manager and Renewal month, no Type", ["Client", "Sales Rep", "Project", "Manager", "Renewal month"].every((l) => labels.includes(l)) && !labels.includes("Type"), labels);
+  // Appt projects to begin with, DB Dev a choice (Sean, Dec 2026).
+  check("Client, Sales Rep, Type (Appts), Project, Manager and Renewal month", ["Client", "Sales Rep", "Type", "Project", "Manager", "Renewal month"].every((l) => labels.includes(l))
+    && /Type \| Appts/.test(labels), labels);
   check("…projects, managers and months as drop-downs of check boxes, All at the top",
     (await admin.ev("['project', 'managers', 'months'].every((k) => !!document.querySelector(`[data-param-multi=\"${k}\"]`))")) === true);
 
@@ -115,7 +116,13 @@ try {
   check("by manager: Rachel's alone", Boolean(await rowText(admin, `${P}-${RACHEL}`)) && !(await rowText(admin, `${P}-${SEAN}`)));
   await admin.go(`/reports/x-dates?client=${company}&type=DBDV`, 6000);
   await when(admin, "!!document.querySelector('[data-pipeline-report]')");
-  check("an old link's DB dev choice set aside: appointment projects still", !(await rowText(admin, `${Q}-${SEAN}`)) && Boolean(await rowText(admin, `${P}-${SEAN}`)));
+  // Sean, Dec 2026: Appt projects to begin with, "we can change filter to include DBDev if we want".
+  check("DB Dev picked: the DB dev project's, not the appointment one's", Boolean(await rowText(admin, `${Q}-${SEAN}`)) && !(await rowText(admin, `${P}-${SEAN}`)));
+  check("…the Type picker offered here, on DB Dev", /DB Dev/.test(await admin.ev(`document.querySelector('[data-param=type]')?.innerText ?? ''`)));
+  await admin.go(`/reports/x-dates?client=${company}`, 6000);
+  await when(admin, "!!document.querySelector('[data-pipeline-report]')");
+  check("…and without a choice: Appts", /Appts/.test(await admin.ev(`document.querySelector('[data-param=type]')?.innerText ?? ''`))
+    && Boolean(await rowText(admin, `${P}-${SEAN}`)) && !(await rowText(admin, `${Q}-${SEAN}`)));
   await admin.go(`/reports/x-dates?client=${company}&months=${M2}`, 6000);
   await when(admin, "!!document.querySelector('[data-pipeline-report]')");
   const m2 = await admin.ev(`[...document.querySelector('[data-pipeline-row="${P}-${SEAN}"]')?.cells ?? []].map((c) => c.innerText.trim())`);
@@ -130,7 +137,10 @@ try {
   await mgr.go("/reports/pipeline", 7000);
   check("in their Data & Insights", Boolean(await when(mgr, "!!document.querySelector('aside nav a[href=\"/reports/pipeline\"]')")));
   await when(mgr, "!!document.querySelector('[data-pipeline-report]')");
-  check("both kinds here: the DB dev project, worked today, not red, its pay a lead's ($9)", Boolean(await rowText(mgr, `${Q}-${SEAN}`))
+  check("Appts to begin with: the appointment project, not the DB dev one", Boolean(await rowText(mgr, `${P}-${SEAN}`)) && !(await rowText(mgr, `${Q}-${SEAN}`)));
+  await mgr.go("/reports/pipeline?type=all", 7000);
+  await when(mgr, "!!document.querySelector('[data-pipeline-report]')");
+  check("both kinds, DB Dev & Appts picked: the DB dev project, worked today, not red, its pay a lead's ($9)", Boolean(await rowText(mgr, `${Q}-${SEAN}`))
     && !(await mgr.ev(`document.querySelector('[data-pipeline-row="${Q}-${SEAN}"]')?.dataset.stale`)) && /\$9/.test(await rowText(mgr, `${Q}-${SEAN}`)));
   const qCells = await mgr.ev(`[...document.querySelector('[data-pipeline-row="${Q}-${SEAN}"]')?.cells ?? []].map((c) => c.innerText.trim().replace(/\\s+/g, ' '))`);
   check("…its Special Pay a lead at its goal, not a confirmation's", qCells[15] === "$1 at 5 leads", JSON.stringify(qCells));

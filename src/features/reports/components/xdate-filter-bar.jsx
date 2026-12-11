@@ -1,6 +1,9 @@
 import ParamMulti from "@/components/shared/param-multi";
 import ParamSelect from "@/components/shared/param-select";
-import { ALL_MONTHS, MONTH_SHORT, PROJECT_TYPES } from "@/lib/pipeline";
+import { ALL_MONTHS, ALL_TYPES, MONTH_SHORT, PROJECT_TYPES } from "@/lib/pipeline";
+
+// Appts first: where the report starts (Sean, Dec 2026).
+const TYPE_ORDER = ["APPT", "DBDV"];
 
 const MONTH_OPTIONS = MONTH_SHORT.map((m, i) => ({ value: String(i + 1), label: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][i] }));
 
@@ -13,7 +16,7 @@ const MONTH_OPTIONS = MONTH_SHORT.map((m, i) => ({ value: String(i + 1), label: 
  *   filters   readXdateFilters()
  *   options   { companies, projects: [{ id, name, company_id, type }], reps, managers }
  *   showClient   the client and Sales Rep pickers (not for a client's own view)
- *   showType     the DB dev / appointments picker (not on X-Dates by Month: appointment projects only; Nov 2026)
+ *   showType     the Appts / DB Dev / both picker (Appts to begin with; Sean, Dec 2026)
  *   rep          { value, me }: the Sales Rep as chosen, with "All" a choice of its own and the signed-in one marked (X-Dates
  *                by Month, which starts on theirs; Sean, Dec 2026); without, "All" is no choice
  *   statuses     [{ id, name }]: a Status picker (filters.status: an id or "all"; X-Dates by Month, Active to begin with)
@@ -37,8 +40,8 @@ export default function XdateFilterBar({ filters, options, showClient = true, sh
         </>
       ) : null}
       {showType ? (
-        <ParamSelect name="type" label="Type" value={filters.type ?? ""} placeholder="DB Dev & Appts" clears={[...clears, "project"]}
-          options={PROJECT_TYPES.map(([value, label]) => ({ value, label }))} />
+        <ParamSelect name="type" label="Type" value={filters.type ?? ALL_TYPES} placeholder={null} clears={[...clears, "project"]}
+          options={[...TYPE_ORDER.map((k) => ({ value: k, label: PROJECT_TYPES.find(([t]) => t === k)[1] })), { value: ALL_TYPES, label: "DB Dev & Appts" }]} />
       ) : null}
       {statuses ? (
         <ParamSelect name="status" label="Status" value={filters.status ? String(filters.status) : "all"} placeholder={null} clears={[...clears, "project"]}
