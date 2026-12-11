@@ -41,7 +41,8 @@ export default async function AppointmentUpdates({ searchParams }) {
   const client = /^[1-9]\d{0,17}$/.test(sp?.client ?? "") ? sp.client : "";
   const status = UPDATE_STATUSES.some(([k]) => k === sp?.status) ? sp.status : "";
   const rows = await getAppointmentUpdatesFeed({ from, to, companyId: client || null, companyIds: rep === "all" ? null : clients.map((c) => c.id), status: status || null });
-  const when = (iso) => new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  // With the year (Sean, Dec 2026: "Please show the years on the Updated and Appointment columns").
+  const when = (iso) => new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
   const kept = Object.entries(sp ?? {}).filter(([k, v]) => !["from", "to"].includes(k) && typeof v === "string");
   const sold = rows.filter((u) => u.status === "sold").reduce((t, u) => t + (u.total ?? 0), 0);
 
@@ -86,7 +87,7 @@ export default async function AppointmentUpdates({ searchParams }) {
                         {u.leadId ? <Link href={`/leads/${u.leadId}?tab=updates`} className="font-medium hover:text-primary">{u.co}</Link> : u.co}
                         <div className="text-xs text-muted-foreground">{u.project}</div>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums">{u.apptDate ? `${formatIso(u.apptDate, "short")}${u.apptTime ? ` · ${u.apptTime}` : ""}` : "—"}</TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">{u.apptDate ? `${formatIso(u.apptDate, "medium")}${u.apptTime ? ` · ${u.apptTime}` : ""}` : "—"}</TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold">
                           <span aria-hidden className="size-2 rounded-full" style={{ background: statusColor(u.status) }} />{statusLabel(u.status)}
@@ -110,7 +111,7 @@ export default async function AppointmentUpdates({ searchParams }) {
                           summary: [
                             `${u.client} · ${u.project}`,
                             `${statusLabel(u.status)}${u.previous ? ` (was ${statusLabel(u.previous)})` : ""}, updated ${when(u.at)} by ${u.by}`,
-                            u.apptDate ? `Appointment ${formatIso(u.apptDate, "short")}${u.apptTime ? ` · ${u.apptTime}` : ""}` : null,
+                            u.apptDate ? `Appointment ${formatIso(u.apptDate, "medium")}${u.apptTime ? ` · ${u.apptTime}` : ""}` : null,
                             u.total != null ? `Written ${money(u.total)}` : u.potential != null ? `Potential ${money(u.potential)}` : null,
                             u.note ? `Their note: ${u.note}` : null,
                           ].filter(Boolean).join("\n"),

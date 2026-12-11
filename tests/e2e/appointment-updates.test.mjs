@@ -176,6 +176,9 @@ try {
   const feed = (await when(admin, "document.querySelector('[data-updates-table]')?.innerText.replace(/\\s+/g, ' ')")) ?? "";
   check("Appointment Updates lists them as they came in", (await admin.ev("document.querySelectorAll('[data-update-row]').length")) === 3
     && /Sold Account/.test(feed) && /Invalid/.test(feed), feed.slice(0, 300));
+  // Sean (Dec 2026): "Please show the years on the Updated and Appointment columns".
+  const years = await admin.ev(`[...document.querySelectorAll('[data-update-row]')].map((r) => [r.cells[0].innerText, r.cells[2].innerText])`);
+  check("…the Updated and Appointment columns with their years", years?.length === 3 && years.every(([at, appt]) => /, \d{4}, \d{1,2}:\d{2} [AP]M$/.test(at) && /^[A-Z][a-z]{2} \d{1,2}, \d{4}/.test(appt)), JSON.stringify(years));
 
   section("Appointment Updates by Sales Rep, and sending one on");
   sql(`update public.companies set sales_rep_id = ${ADMIN} where id = ${company}`);
