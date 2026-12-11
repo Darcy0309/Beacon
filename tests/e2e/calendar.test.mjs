@@ -169,6 +169,23 @@ try {
   const tomorrowButton = await page.ev(`(() => { const b = document.querySelector('[aria-label="Choose a date range"] button[data-iso="${tomorrow}"]'); return b ? (b.disabled ? 'disabled' : 'enabled') : 'not shown'; })()`);
   check("days after today cannot be chosen", tomorrowButton === "disabled" || (tomorrowButton === "not shown" && tomorrow.slice(8) === "01"), tomorrowButton);
 
+  // Typed in (Sean, Dec 2026: "type in a to and from date…instead of having to click back through each month").
+  const TYPED = '[aria-label="Choose a date range"] [data-range-typed';
+  check("the picker has From and To fields to type in", await page.ev(`!!document.querySelector('${TYPED}="from"]') && !!document.querySelector('${TYPED}="to"]')`));
+  await page.fill(`${TYPED}="from"]`, "not a day");
+  await page.ev(`document.querySelector('${TYPED}="from"]').blur()`);
+  check("something that isn't a date says so", Boolean(await until(() => page.ev(`/Not a date we can read/.test(document.querySelector('[aria-label="Choose a date range"]').innerText)`), { timeout: 3000 })));
+  await page.fill(`${TYPED}="to"]`, formatIso(addDays(today, 3), "numeric"));
+  await page.ev(`document.querySelector('${TYPED}="to"]').blur()`);
+  check("…and a day after the last allowed", Boolean(await until(() => page.ev(`/after the last day allowed/.test(document.querySelector('[aria-label="Choose a date range"]').innerText)`), { timeout: 3000 })));
+  // Over a year back, typed the wrong way round: the last day first.
+  await page.fill(`${TYPED}="from"]`, "3/20/2025");
+  await page.ev(`document.querySelector('${TYPED}="from"]').blur()`);
+  check("the calendar goes to a typed day", Boolean(await until(() => page.ev(`!!document.querySelector('[aria-label="Choose a date range"] button[data-iso="2025-03-20"]')`), { timeout: 3000 })));
+  await page.fill(`${TYPED}="to"]`, "Mar 3 2025");
+  await page.key("Enter");
+  check("Enter on the last day applies the range, the two put in order", await showing("2025-03-03", "2025-03-20"), await page.url());
+
   // The calendar in the appointment dialog, on a desktop window like the
   // client's (about 1920 x 870 inside the browser) and on a short laptop
   // screen: never any of it off screen; where it cannot fit, it scrolls.

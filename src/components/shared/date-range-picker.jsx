@@ -5,7 +5,7 @@ import { CalendarRange, ChevronDown } from "lucide-react";
 import Calendar from "@/components/shared/calendar";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { addDays, addMonths, daysBetween, formatRange, monthStart, todayIso, weekdayOf } from "@/lib/dates";
+import { addDays, addMonths, daysBetween, formatIso, formatRange, monthStart, parseTypedDate, todayIso, weekdayOf } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 /** Ranges one click away, worked out from today. Weeks start on Monday. */
@@ -21,7 +21,54 @@ const QUICK = [
 ];
 
 /**
- * Pick a span of days: two months side by side (one on a phone), click the
+ * A day typed in (Sean, Dec 2026: "type in a to and from date instead of having to click back through each
+ * month"): 03/14/2025, 3/14/25, Mar 14 2025, 2025-03-14, today… Read when it's left or on Enter.
+ */
+function TypedDay({ label, value, onCommit, onEnter, max, today, dataKey }) {
+  const shown = value ? formatIso(value, "numeric") : "";
+  const [text, setText] = useState(shown);
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setText(shown); setBad(false); }, [shown]);
+  const commit = () => {
+    if (!text.trim()) { setBad(false); return value ?? null; }
+    const iso = parseTypedDate(text, { today });
+    if (!iso || (max && iso > max)) { setBad(true); return undefined; }
+    setBad(false);
+    setText(formatIso(iso, "numeric"));
+    onCommit(iso);
+    return iso;
+  };
+  return (
+    <label className="flex flex-1 flex-col gap-1 text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+      {label}
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={text}
+        placeholder="MM/DD/YYYY"
+        aria-invalid={bad || undefined}
+        data-range-typed={dataKey}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          const iso = commit();
+          if (iso !== undefined) onEnter?.(iso);
+        }}
+        className={cn(
+          "h-8 w-full rounded-md border bg-transparent px-2.5 text-sm font-normal normal-case tracking-normal text-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          bad ? "border-destructive" : "border-[var(--panel-border)]"
+        )}
+      />
+      {bad ? <span className="font-medium normal-case tracking-normal text-destructive" role="alert">{max && parseTypedDate(text, { today }) > max ? "That's after the last day allowed." : "Not a date we can read."}</span> : null}
+    </label>
+  );
+}
+
+/**
+ * Pick a span of days: type the first and last days in (Dec 2026), or on two months side by side (one on a phone), click the
  * first day and the last, or take a quick range from the list. Apply puts
  * the days in hidden inputs (`fromName`, `toName`) and submits the form the
  * picker sits in, so a GET report form needs nothing else.
@@ -67,6 +114,16 @@ export default function DateRangePicker({
     if (!draft.from || draft.to) setDraft({ from: iso, to: null });
     else if (iso === draft.from) return;
     else setDraft(iso < draft.from ? { from: iso, to: draft.from } : { from: draft.from, to: iso });
+  };
+
+  // A typed first or last day: the calendar goes to it; typed the wrong way round, the two swap.
+  const typedFrom = (iso) => {
+    setDraft((d) => (d.to && iso > d.to ? { from: d.to, to: iso } : { from: iso, to: d.to }));
+    setMonth(monthStart(iso));
+  };
+  const typedTo = (iso) => {
+    setDraft((d) => (!d.from ? { from: iso, to: null } : iso < d.from ? { from: iso, to: d.from } : { from: d.from, to: iso }));
+    setMonth(monthStart(wide ? addMonths(iso, -1) : iso));
   };
 
   const span = draft.from && draft.to ? daysBetween(draft.from, draft.to) + 1 : 0;
@@ -122,6 +179,16 @@ export default function DateRangePicker({
             })}
           </ul>
           <div>
+            <div className="mb-3 flex gap-2" data-range-typed-fields>
+              <TypedDay label="From" value={draft.from} onCommit={typedFrom} max={hi} today={today} dataKey="from" />
+              <TypedDay label="To" value={draft.to} onCommit={typedTo} max={hi} today={today} dataKey="to"
+                onEnter={(iso) => {
+                  // Enter on the last day applies, when the range is whole and allowed.
+                  const from = draft.from && iso && iso < draft.from ? iso : draft.from;
+                  const to = draft.from && iso && iso < draft.from ? draft.from : iso;
+                  if (from && to && daysBetween(from, to) + 1 <= maxDays) apply(from, to);
+                }} />
+            </div>
             <Calendar
               range={draft}
               hover={hover}
@@ -135,9 +202,9 @@ export default function DateRangePicker({
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--panel-border)] pt-3">
               <span className={cn("text-xs tabular-nums", tooLong ? "font-medium text-destructive" : "text-muted-foreground")} aria-live="polite">
                 {!draft.from
-                  ? "Click the first day."
+                  ? "Type the dates, or click the first day."
                   : !draft.to
-                    ? "Now click the last day (or Apply for just this one)."
+                    ? "Now the last day (or Apply for just this one)."
                     : tooLong
                       ? `${span} days: choose ${maxDays} or fewer.`
                       : `${formatRange(draft.from, draft.to)} · ${span} day${span === 1 ? "" : "s"}`}
