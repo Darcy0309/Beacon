@@ -6,6 +6,9 @@ import SectionHeader from "@/components/shared/section-header";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { getFeedback } from "@/features/feedback/queries";
+import { getCurrentUser } from "@/lib/server/session";
+import FeedbackForm from "@/features/feedback/components/feedback-form";
+import FeedbackAdminControls from "@/features/feedback/components/feedback-admin-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +25,9 @@ function Stars({ n }) {
 }
 
 export default async function FeedbackPage() {
-  const { feedback, summary } = await getFeedback();
+  // A client leaves feedback and sees their own; administrators work through every client's (Sean, Dec 2026).
+  const [{ feedback, summary, natures, statuses }, me] = await Promise.all([getFeedback(), getCurrentUser()]);
+  const admin = me?.role === "admin";
   const ratings = feedback.map((f) => f.rating);
   const open = feedback.filter((f) => f.status === "Open" || f.status === "In review").length;
 
@@ -39,36 +44,48 @@ export default async function FeedbackPage() {
 
   return (
     <>
-      <Topbar title="Client Feedback" sub="Satisfaction across active accounts" />
+      <Topbar title="Client Feedback" sub={admin ? "Satisfaction across active accounts" : "Tell us how we're doing"} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
-        <div className="expand-row grid grid-cols-1 gap-4 sm:grid-cols-2 xl:flex" data-from="xl">
-          {tiles.map((t, i) => (
-            <StatTile key={t.label} {...t} className="animate-pop-in" style={{ animationDelay: `${i * 60}ms` }} />
-          ))}
-        </div>
+        {admin ? (
+          <div className="expand-row grid grid-cols-1 gap-4 sm:grid-cols-2 xl:flex" data-from="xl">
+            {tiles.map((t, i) => (
+              <StatTile key={t.label} {...t} className="animate-pop-in" style={{ animationDelay: `${i * 60}ms` }} />
+            ))}
+          </div>
+        ) : (
+          <FeedbackForm natures={natures} />
+        )}
 
         <Card>
-          <SectionHeader label="Recent Feedback" icon={MessageSquareText} />
+          <SectionHeader label={admin ? "Recent Feedback" : "Your Feedback"} icon={MessageSquareText} />
           <div className="divide-y divide-[var(--panel-border)]">
             {feedback.map((f) => (
-              <div key={f.id} data-list-row className="px-5 py-4">
+              <div key={f.id} data-list-row data-feedback-row={f.id} className="px-5 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold">{f.client}</div>
+                    <div className="font-semibold">{admin ? f.client : f.nature ?? "Feedback"}</div>
                     <div className="text-xs text-muted-foreground">
-                      {[f.contact, f.nature, f.date].filter(Boolean).join(" · ")}
+                      {(admin ? [f.contact, f.nature, f.date] : [f.contact, f.date]).filter(Boolean).join(" · ")}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
+                    {admin && f.featured ? <ToneBadge tone="emerald">On website</ToneBadge> : null}
                     <ToneBadge tone={statusTone[f.status] ?? "slate"}>{f.status}</ToneBadge>
                     <Stars n={f.rating} />
                   </div>
                 </div>
-                {f.text ? <p className="mt-2.5 text-sm text-muted-foreground">{f.text}</p> : null}
+                {f.text ? <p className="mt-2.5 whitespace-pre-line text-sm text-muted-foreground">{f.text}</p> : null}
+                {admin ? (
+                  <div className="mt-3">
+                    <FeedbackAdminControls id={f.id} statusId={f.statusId} statuses={statuses} shareOk={f.shareOk} featured={f.featured} />
+                  </div>
+                ) : null}
               </div>
             ))}
             {feedback.length === 0 && (
-              <p className="p-8 text-center text-sm text-muted-foreground">No feedback submitted yet.</p>
+              <p className="p-8 text-center text-sm text-muted-foreground">
+                {admin ? "No feedback submitted yet." : "You haven't sent any feedback yet."}
+              </p>
             )}
           </div>
         </Card>
