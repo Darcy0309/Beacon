@@ -75,14 +75,14 @@ try {
   section("Leads Developed, all time to begin with");
   await client.go("/", 4000);
   const leads = await tile(client, "Leads Developed");
-  check("the leads on their projects, not the names still to call", /Leads Developed 9\b/.test(leads ?? ""), leads);
+  check("the leads on their projects, not the names still to call", /Leads Developed 9\b/i.test(leads ?? ""), leads);
   check("…with each DB dev project and the leads it developed (no appointment projects listed)", /Maricopa DBDev 4\b/.test(leads ?? "") && !/Churches|Contractors/.test(leads ?? ""), leads);
   const appts = await tile(client, "Appointments Set");
-  check("Appointments Set: the names whose result is an appointment (invalid too), as a share of the leads", /Appointments Set 4\b/.test(appts ?? "") && /44\.4% of leads/.test(appts ?? ""), appts);
+  check("Appointments Set: the names whose result is an appointment (invalid too), as a share of the leads", /Appointments Set 4\b/i.test(appts ?? "") && /44\.4% of leads/.test(appts ?? ""), appts);
 
   section("Over one month");
   await client.go("/?cp=1m", 4000);
-  check("the leads from two months back drop out", /Leads Developed 7\b/.test((await tile(client, "Leads Developed")) ?? "") && /Maricopa DBDev 4\b/.test((await tile(client, "Leads Developed")) ?? ""),
+  check("the leads from two months back drop out", /Leads Developed 7\b/i.test((await tile(client, "Leads Developed")) ?? "") && /Maricopa DBDev 4\b/.test((await tile(client, "Leads Developed")) ?? ""),
     await tile(client, "Leads Developed"));
 
   section("Appointment Results");

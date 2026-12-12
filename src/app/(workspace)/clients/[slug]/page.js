@@ -21,7 +21,7 @@ import { otherParams } from "@/features/dashboard/views";
 import ConversionLines from "@/features/stats/components/conversion-lines";
 import { pctLabel, shapeStats, statsLine } from "@/lib/lead-stats";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
-import { getClientDashboard, getClientPipeline, getClientSales } from "@/features/dashboard/queries";
+import { getClientDashboard, getClientPipeline, getClientSales, salesRangeOf } from "@/features/dashboard/queries";
 import SalePipeline from "@/features/dashboard/components/sale-pipeline";
 import PaymentRemindersSwitch from "@/features/funding/components/payment-reminders-switch";
 import { PIPELINE_PERIODS, pipelineMonths, pipelineTile, resultsTile } from "@/features/dashboard/client-tiles";
@@ -70,7 +70,8 @@ export default async function ClientProfile({ params, searchParams }) {
     // As the client's own dashboard has them (Sean, Oct 2026): how their appointments turned out, and what is coming up.
     getClientDashboard({ companyId: c.id }).then((d) => d.results),
     getClientPipeline({ months: up, companyId: c.id }),
-    getClientSales({ companyId: c.id, projectId: /^[1-9]\d{0,17}$/.test(sp?.sp ?? "") ? sp.sp : null }),
+    // A range of days, ?sf=&st= (Sean, Dec 2026), else the campaign year.
+    getClientSales({ companyId: c.id, projectId: /^[1-9]\d{0,17}$/.test(sp?.sp ?? "") ? sp.sp : null, ...salesRangeOf(sp) }),
     // Names left off this client's lists (Oct 2026), kept out of the lists pulled for them later.
     listClientRemovals(c.id),
   ]);
@@ -196,7 +197,7 @@ export default async function ClientProfile({ params, searchParams }) {
         </Card>
 
         {/* What the client records from our appointments, as they see it (Sean, Oct 2026). */}
-        <SalePipeline sales={sales} companyId={c.id} thisMonth={Number(today.slice(5, 7))} />
+        <SalePipeline sales={sales} companyId={c.id} thisMonth={Number(today.slice(5, 7))} params={sp} />
 
         {/* Its branding, as the client sets it from their own Branding page. */}
         <Card data-client-branding>

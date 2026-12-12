@@ -114,7 +114,7 @@ export default async function ReportsPage({ searchParams }) {
                 <div className="stat-label">Leads assigned to me</div>
                 <div className="stat-value mt-2" style={{ color: "var(--neon-cyan)" }}><CountUp value={mine.leads} /></div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {myShare(mine.leads, r.leads)}% of the {r.leads.toLocaleString()} on the book
+                  {myShare(mine.leads, r.names)}% of the {r.names.toLocaleString()} on the book
                 </p>
               </div>
               <div>

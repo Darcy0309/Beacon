@@ -168,6 +168,21 @@ try {
   check("one project alone: its own start, nothing written yet", /\$0/.test((await when(client, `document.querySelector('[data-sale-stat="written"]')?.innerText`)) ?? "")
     && (await client.ev("document.querySelector('[data-sale-pipeline]')?.dataset.saleStart")) === sql(`select date_trunc('month', '${startMonth}'::date + 40)::date`));
 
+  // A range of days (Sean, Dec 2026: "July to July", or back several years since they started).
+  const ranged = (from, to) => JSON.parse(sql(`select public.client_sales(${company}, null, '${from}', ${to ? `'${to}'` : "null"})`));
+  const longAgo = sql(`select ('${closedOn}'::date - 400)::text`);
+  const wide = ranged(longAgo, null);
+  check("the Sale Pipeline over a range: the sale closed in it, a month at a time to today",
+    Number(wide.written) === 12500 && wide.ranged === true && wide.months.length === Number(sql(`select (extract(year from age(date_trunc('month', '${today}'::date), date_trunc('month', '${longAgo}'::date))) * 12
+      + extract(month from age(date_trunc('month', '${today}'::date), date_trunc('month', '${longAgo}'::date))))::int + 1`)), JSON.stringify({ written: wide.written, n: wide.months.length }));
+  check("…over a year: each month with its year", /^[A-Z][a-z]{2} \d{2}$/.test(wide.months[0]?.label ?? ""), wide.months[0]?.label);
+  check("…one that ends before the sale closed: none of it", Number(ranged(longAgo, sql(`select ('${closedOn}'::date - 1)::text`)).written) === 0);
+  await client.go(`/?sf=${longAgo}&st=${today}`, 5000);
+  const rangeNote = (await when(client, `document.querySelector('[data-sale-stat="written"]')?.innerText.replace(/\\s+/g, ' ')`)) ?? "";
+  check("on their dashboard: the range's premium, and its days under it", /\$12,500/.test(rangeNote) && new RegExp(String(Number(longAgo.slice(0, 4)))).test(rangeNote), rangeNote);
+  check("…its months across", (await client.ev("document.querySelectorAll('[data-sale-pipeline] .mt-1.flex span').length")) === wide.months.length);
+  check("…the range picker and a Reset back to the campaign year", Boolean(await client.ev("!!document.querySelector('[data-sales-range] [data-range-trigger], [data-sales-range] button') && !!document.querySelector('[data-sales-range-reset]')")));
+
   section("The client's lead page");
   await client.go(`/leads/${L1}`, 6000);
   check("Remind Me, for their own calendar", Boolean(await when(client, "!!document.querySelector('[data-reminders] [data-set-reminder]')")));

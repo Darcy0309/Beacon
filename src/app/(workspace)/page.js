@@ -42,7 +42,7 @@ import { getRecentLeads } from "@/features/leads/queries";
 import { getProjects } from "@/features/projects/queries";
 import { getMyWorkload } from "@/features/users/queries";
 import { getCurrentUser } from "@/lib/server/session";
-import { getClientActivity, getClientCampaigns, getClientDashboard, getClientPipeline, getClientSales, getRenewalConversion } from "@/features/dashboard/queries";
+import { getClientActivity, getClientCampaigns, getClientDashboard, getClientPipeline, getClientSales, getRenewalConversion, salesRangeOf } from "@/features/dashboard/queries";
 import ClientActivity from "@/features/dashboard/components/client-activity";
 import SalePipeline from "@/features/dashboard/components/sale-pipeline";
 import { CLIENT_PERIODS, PIPELINE_PERIODS, appointmentsTile, clientPeriod, clientPeriodFrom, leadsTile, pipelineMonths, pipelineTile, resultsTile } from "@/features/dashboard/client-tiles";
@@ -357,8 +357,8 @@ export default async function Dashboard({ searchParams }) {
       // the month beside the day (Sean, Oct 2026; the month chosen, ?cm=).
       pipeline: (
         <Streamed name="pipeline" fallback={skeleton("pipeline")}
-          load={() => getClientSales({ projectId: /^[1-9]\d{0,17}$/.test(sp?.sp ?? "") ? sp.sp : null })}
-          render={(sales) => <SalePipeline sales={sales} thisMonth={Number(businessToday.slice(5, 7))} />} />
+          load={() => getClientSales({ projectId: /^[1-9]\d{0,17}$/.test(sp?.sp ?? "") ? sp.sp : null, ...salesRangeOf(sp) })}
+          render={(sales) => <SalePipeline sales={sales} thisMonth={Number(businessToday.slice(5, 7))} params={sp} />} />
       ),
       schedule: (
         <Streamed name="schedule" fallback={skeleton("schedule")}

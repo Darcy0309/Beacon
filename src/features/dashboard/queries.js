@@ -3,7 +3,7 @@
 import "server-only";
 import { campaignsOf } from "@/lib/campaigns";
 import { shapeReps } from "@/features/users/queries";
-import { addDays, todayIn } from "@/lib/dates";
+import { addDays, isIsoDate, todayIn } from "@/lib/dates";
 import { knownZone, zoneShort } from "@/lib/own-clock";
 import { dayAxis, hourAxis } from "@/lib/tile-axis";
 import { appointmentKind, cityState, shortDate, splitTime, timeRank } from "@/lib/format";
@@ -75,7 +75,9 @@ export async function getReports() {
   const appts = r?.appts ?? 0;
 
   return {
+    // Leads developed (Sean, Dec 2026), and every name on the lists (before 20270508100000, the same).
     leads,
+    names: r?.names ?? leads,
     appts,
     projects: r?.projects ?? 0,
     // Held of the appointments already past, none still ahead (Sean, Dec 2026).
@@ -646,12 +648,27 @@ export async function getClientPipeline({ months = 3, companyId = null } = {}) {
 /**
  * The Sale Pipeline (Sean, Oct 2026), from what the client records on our appointments: premium
  * written this year, in the pipe, their goal for the year, the close ratio, and the premium written
- * month by month. `companyId`: one client's (an administrator); else the client's own.
+ * month by month. `companyId`: one client's (an administrator); else the client's own. `from`, `to`: a range of
+ * days (ISO; to: today when null) in place of the campaign year.
  */
-export async function getClientSales({ companyId = null, projectId = null } = {}) {
+/** The Sale Pipeline's range from a page's address (sf, st: Sean, Dec 2026): { from, to }, the wrong way round swapped; nulls for none. */
+export function salesRangeOf(sp) {
+  const from = isIsoDate(sp?.sf ?? "") ? sp.sf : null;
+  const to = from && isIsoDate(sp?.st ?? "") ? sp.st : null;
+  return to && to < from ? { from: to, to: from } : { from, to };
+}
+
+export async function getClientSales({ companyId = null, projectId = null, from = null, to = null } = {}) {
   const supabase = await createClient();
+  const base = { p_company_id: companyId, p_project_id: projectId ? Number(projectId) : null };
+  // A range of days (Sean, Dec 2026: sf, st); without the range's function (20270509100000), the campaign year.
+  const sales = async () => {
+    if (!from) return supabase.rpc("client_sales", base);
+    const ranged = await supabase.rpc("client_sales", { ...base, p_from: from, p_to: to });
+    return ranged.error?.code === "PGRST202" ? supabase.rpc("client_sales", base) : ranged;
+  };
   const [{ data, error }, projects] = await Promise.all([
-    supabase.rpc("client_sales", { p_company_id: companyId, p_project_id: projectId ? Number(projectId) : null }),
+    sales(),
     // Its projects, to show one at a time (a client's own, by Row Level Security).
     (companyId ? supabase.from("projects").select("id, name, start_date").eq("company_id", companyId)
       : supabase.from("projects").select("id, name, start_date"))
@@ -665,6 +682,9 @@ export async function getClientSales({ companyId = null, projectId = null } = {}
     year: Number(data?.year ?? new Date().getFullYear()),
     // The twelve months shown: from the campaign's start month (the project's start date).
     start: data?.start ?? null,
+    // A range's last day (the campaign year's, else), and whether a range was asked for.
+    end: data?.end ?? null,
+    ranged: Boolean(data?.ranged),
     started: data?.started ?? null,
     current: data?.current == null ? null : Number(data.current),
     written: Number(data?.written ?? 0),

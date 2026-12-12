@@ -1,6 +1,7 @@
 /**
  * A client's Reports (Sean, Dec 2026): leads counted in the month they were developed (the old template's
- * QA_DATE_DBDV, else when developed here), not the month their project was imported; no client rating tile;
+ * QA_DATE_DBDV, else when developed here), not the month their project was imported, and only leads developed (not DB
+ * dev names still being called); no client rating tile;
  * Top Business Classes, their leads by 2-digit SIC group, beside Appointment Outcomes; Show Rate held out of the
  * appointments already past, none still ahead. Projects' Active Campaigns tile: a client's active projects by kind.
  *
@@ -31,6 +32,9 @@ lead("Here Co", "1731", { promoted_at: "now() - interval '2 months'", lead_date:
 lead("New Co", "641100", { lead_date: "now()" });
 // A QA date on the 1st of a month, kept as midnight UTC, is still that month (the evening before in Arizona).
 lead("First Co", "1711", { qa_date_dbdv: `date_trunc('month', now() - interval '3 months')::date::timestamptz`, lead_date: "now()" });
+// A DB dev name still being called (Sean, Dec 2026: BTC's undeveloped names all fell in the month loaded): no lead yet.
+const [leads0, names0] = [Number(sql("select (public.report_stats())->>'leads'")), Number(sql("select (public.report_stats())->>'names'"))];
+sql(`insert into public.leads (company_name, project_id, stage, import_date, lead_date) values (${lit(`${TAG} Still Calling Co`)}, ${Q}, 'dbdev', now(), now())`);
 
 // Show Rate: two appointments past (one held), one held ahead.
 const stat = (k) => Number(sql(`select (public.report_stats())->>'${k}'`));
@@ -52,6 +56,9 @@ try {
   check("…a 1st of the month stays in its month", diff(ym(3)) === 1, JSON.stringify({ before, after }));
   check("developed here: 2 months ago", diff(ym(2)) === 1, JSON.stringify({ before, after }));
   check("only the one with neither falls in this month", diff(ym(0)) === 1, JSON.stringify({ before, after }));
+  check("a DB dev name not yet developed isn't a lead delivered: not counted, nor in this month (it is on the book)",
+    Number(sql("select (public.report_stats())->>'leads'")) === leads0 && Number(sql("select (public.report_stats())->>'names'")) === names0 + 1,
+    `${leads0} ${names0} → ${sql("select (public.report_stats())->>'leads'")} ${sql("select (public.report_stats())->>'names'")}`);
 
   section("Show Rate");
   check("held out of the appointments already past: the one ahead not counted",

@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-09: 234 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 236 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -34154,3 +34154,179 @@ update public.appointments a
    and coalesce(l.qa_date_appt, l.appt_created_date, l.qa_date_dbdv) is not null
    and l.appt_created_date is distinct from l.import_date;
 
+-- ==============================================================================================================
+-- 20270508100000_reports_developed_leads.sql
+-- ==============================================================================================================
+
+-- Reports' Leads Delivered (Sean, Dec 2026: "still put almost all of the leads as developed in Dec"): only the leads
+-- developed (at the appointment stage), by the month developed, not every name on the lists; a DB dev name not yet
+-- developed has no developed date, so all of them fell in the month their list was loaded. report_stats() also gives
+-- 'names', every name, as 'leads' was. Safe to run twice.
+CREATE OR REPLACE FUNCTION public.report_stats()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  with z as (
+    select public.business_tz() as tz
+  ), l as (
+    select state, status_id, result_id, sic_code,
+           -- Delivered (Sean, Dec 2026): a lead developed, at the appointment stage; a DB dev name still being called
+           -- isn't one (BTC's ~5,500 undeveloped names all counted, in the month their list was loaded).
+           stage = 'appt' as delivered,
+           -- The month it was developed (Sean, Dec 2026: an imported project's leads all fell in the month it was
+           -- imported): the old system's QA_DATE_DBDV (a day, kept as midnight UTC), else when it was developed here,
+           -- else its lead date.
+           coalesce(to_char(qa_date_dbdv at time zone 'UTC', 'YYYY-MM'),
+                    to_char(coalesce(promoted_at, lead_date, created_at) at time zone z.tz, 'YYYY-MM')) as ym
+      from public.leads, z
+  ), a as (
+    select status_id, appt_date, to_char(appt_date, 'YYYY-MM') as ym from public.appointments where invalid_at is null
+  ), f as (
+    select rating, to_char(created_at at time zone z.tz, 'YYYY-MM') as ym from public.feedback, z where rating is not null
+  ), months as (
+    select i, date_trunc('month', now() at time zone z.tz) - (i * interval '1 month') as m
+      from generate_series(0, 5) as i, z
+  ), by_month as materialized (
+    -- Each month's leads, appointments and ratings counted once (each month went through every name again).
+    select ym, sum(leads)::bigint as leads, sum(appts)::bigint as appts, round(sum(rating_sum) / nullif(sum(ratings), 0), 1) as rating
+      from (select ym, case when delivered then 1 else 0 end as leads, 0 as appts, 0::numeric as rating_sum, 0 as ratings from l
+            union all select ym, 0, 1, 0, 0 from a
+            union all select ym, 0, 0, rating, 1 from f) x
+     group by ym
+  )
+  select jsonb_build_object(
+    'leads',          (select count(*) from l where delivered),
+    -- Every name on the lists, developed or not (an agent's share of the book).
+    'names',          (select count(*) from l),
+    'appts',          (select count(*) from a),
+    'projects',       (select count(*) from public.projects),
+    -- Show rate (Sean, Dec 2026): the appointments held of those whose day has come, none still ahead.
+    'held',           (select count(*) from a join public.appointment_statuses s on s.id = a.status_id
+                        where s.name = 'Held' and a.appt_date < public.business_today()),
+    'past',           (select count(*) from a where a.appt_date < public.business_today()),
+    'ratings',        (select jsonb_build_object('count', count(rating), 'avg', coalesce(avg(rating), 0)) from f),
+    -- Where the names stand, by call result (by name: the two stages share some).
+    'by_status',      (select coalesce(jsonb_object_agg(c.name, c.n), '{}'::jsonb)
+                         from (select r.name, count(*) as n from l join public.call_results r on r.id = l.result_id group by r.name) c),
+    -- The same, each stage's results apart: { "APPT": {name: n}, "DBDV": {name: n} }.
+    'by_result',      (select coalesce(jsonb_object_agg(t.project_type, t.results), '{}'::jsonb)
+                         from (select c.project_type, jsonb_object_agg(c.name, c.n) as results
+                                 from (select r.project_type, r.name, count(*) as n
+                                         from l join public.call_results r on r.id = l.result_id
+                                        group by r.project_type, r.name) c
+                                group by c.project_type) t),
+    'by_state',       (select coalesce(jsonb_agg(jsonb_build_array(t.state, t.n) order by t.n desc, t.state), '[]'::jsonb)
+                         from (select state, count(*) as n from l where state is not null group by state order by n desc, state limit 8) t),
+    -- Top Business Classes (Sean, Dec 2026): [[2-digit SIC group, count], ...], the top eight, most first.
+    'by_sic_group',   (select coalesce(jsonb_agg(jsonb_build_array(t.grp, t.n) order by t.n desc, t.grp), '[]'::jsonb)
+                         from (select left(sic_code, 2) as grp, count(*) as n from l where sic_code ~ '^[0-9]{2}'
+                                group by 1 order by n desc, grp limit 8) t),
+    'appt_by_status', (select coalesce(jsonb_object_agg(s.name, c.n), '{}'::jsonb)
+                         from (select status_id, count(*) as n from a group by status_id) c
+                         join public.appointment_statuses s on s.id = c.status_id),
+    'months',         (select jsonb_agg(jsonb_build_object(
+                          'key',    to_char(m.m, 'YYYY-MM'),
+                          'label',  to_char(m.m, 'Mon'),
+                          'leads',  coalesce(bm.leads, 0),
+                          'appts',  coalesce(bm.appts, 0),
+                          'rating', bm.rating
+                        ) order by m.i desc) from months m left join by_month bm on bm.ym = to_char(m.m, 'YYYY-MM'))
+  );
+$function$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270509100000_sale_pipeline_range.sql
+-- ==============================================================================================================
+
+-- The Sale Pipeline over a range of days (Sean, Dec 2026: "add a custom range filter for this - it currently only shows
+-- the current year and no way to change it … the full year (eg, July to July) … or year to date since they started with
+-- us going back several years").
+--
+--   client_sales(company, project, from, to)   the pipeline from `from` to `to` (to: today when null): premium written
+--                                               on sales closed in those days, a month at a time from from's month to
+--                                               to's (at most 120). Also { ranged, end, count }.
+--   client_sales(company, project)              as before (twelve months from the campaign's start month, moved on by
+--                                               whole years until they hold today), now through the one above.
+--
+-- The two-argument one stays (a wrapper) so that 20270502100000, run again, still finds it. Safe to run twice.
+
+-- A sale's date closed (20270502100000's column): here too, so this runs on its own, before or after that one.
+alter table public.appointments add column if not exists sold_on date;
+
+create or replace function public.client_sales(p_company_id bigint, p_project_id bigint, p_from date, p_to date)
+returns jsonb
+language sql stable set search_path = public as $$
+  with z as (
+    select public.business_tz() as tz, (now() at time zone public.business_tz())::date as today
+  ), co as (
+    select coalesce(p_company_id, public.app_company_id()) as id
+  ), p as (
+    select pr.id, pr.start_date from public.projects pr, co
+     where pr.company_id = co.id and pr.deleted_at is null and (p_project_id is null or pr.id = p_project_id)
+  ), s0 as (
+    select coalesce(date_trunc('month', (select min(start_date) from p))::date, date_trunc('year', z.today)::date) as first, z.today from z
+  ), s as (
+    -- No range: from the campaign's start month, moved on by whole years until it holds today (a start still ahead
+    -- stays where it is). A range: from its first day's month.
+    select case when p_from is not null then date_trunc('month', p_from)::date
+                else (first + make_interval(years => greatest(0, floor(((extract(year from today) - extract(year from first)) * 12
+                       + extract(month from today) - extract(month from first)) / 12)::int)))::date end as first,
+           today from s0
+  ), r0 as (
+    -- The days whose sales count: a range's own; else the twelve months.
+    select s.first, s.today, coalesce(p_from, s.first) as d_from,
+           case when p_from is not null then coalesce(p_to, s.today) else (s.first + interval '12 months')::date - 1 end as d_to
+      from s
+  ), r as (
+    select r0.*, least(120, greatest(1, ((extract(year from d_to) - extract(year from first)) * 12
+             + extract(month from d_to) - extract(month from first))::int + 1)) as n
+      from r0
+  ), a as (
+    select public.appointment_update_status(ap.client_result, ap.appt_date, ap.appt_time) as result,
+           ap.quoted_premium, ap.written_premium, coalesce(ap.sold_on, (ap.client_result_at at time zone z.tz)::date) as at
+      from public.appointments ap, z
+     where coalesce(ap.project_id, ap.set_project_id) in (select id from p)
+       and ap.deleted_at is null and ap.invalid_at is null and coalesce(ap.qa_status, 'passed') = 'passed'
+  ), sold as (
+    select a.written_premium, a.at from a, r where a.result = 'sold' and a.at between r.d_from and r.d_to
+  )
+  select jsonb_build_object(
+    'year', (select extract(year from first)::int from r),
+    'start', (select d_from from r),
+    'end', (select d_to from r),
+    'ranged', p_from is not null,
+    'count', (select n from r),
+    'started', (select min(start_date) from p),
+    'written', (select coalesce(sum(written_premium), 0) from sold),
+    'pipe', (select coalesce(sum(quoted_premium), 0) from a where result = 'valid_quoting'),
+    'goal', (select g.premium_goal from public.client_goals g, co, r where g.company_id = co.id and g.year = extract(year from r.first)::int),
+    'sold', (select count(*) from a where result = 'sold'),
+    'considered', (select count(*) from a where result in ('valid', 'valid_quoting', 'valid_not_quoting', 'quoted_not_sold', 'sold')),
+    'current', (select ((extract(year from today) - extract(year from first)) * 12 + extract(month from today) - extract(month from first))::int + 1 from r),
+    'months', (select jsonb_agg(jsonb_build_object(
+                 'month', i, 'key', to_char((r.first + make_interval(months => i - 1))::date, 'YYYY-MM'),
+                 -- More than a year: the year too (Jul 25).
+                 'label', to_char((r.first + make_interval(months => i - 1))::date, case when r.n > 12 then 'Mon YY' else 'Mon' end),
+                 'written', (select coalesce(sum(written_premium), 0) from sold
+                              where date_trunc('month', sold.at) = date_trunc('month', r.first + make_interval(months => i - 1)))
+               ) order by i) from r, generate_series(1, r.n) i)
+  );
+$$;
+revoke execute on function public.client_sales(bigint, bigint, date, date) from public, anon;
+grant execute on function public.client_sales(bigint, bigint, date, date) to authenticated;
+
+-- As it was, through the one above.
+create or replace function public.client_sales(p_company_id bigint default null, p_project_id bigint default null)
+returns jsonb
+language sql stable set search_path = public as $$
+  -- The four-argument one dates a sale by ap.sold_on, its date closed (20270502100000 looks for that here).
+  select public.client_sales(p_company_id, p_project_id, null::date, null::date);
+$$;
+revoke execute on function public.client_sales(bigint, bigint) from public, anon;
+grant execute on function public.client_sales(bigint, bigint) to authenticated;
+
+notify pgrst, 'reload schema';
